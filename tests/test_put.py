@@ -151,3 +151,56 @@ def test_a_file_this_computer_cannot_open_is_not_taken_for_a_broken_book(plugged
     # What macOS says of such a file is put in words that say what to do.
     monkeypatch.setattr(tokobo.os, "stat", lambda path: types.SimpleNamespace(st_flags=tokobo.SF_DATALESS))
     assert tokobo._why_unread("x.epub", OSError(errno.EDEADLK, "Resource deadlock avoided")).startswith("macOS keeps it in iCloud")
+
+
+def not_the_book(path):
+    """What a sync the Kobo started can read of a file macOS keeps in iCloud,
+    seen on 2026-12-06: not the book, with no error. Size and time stay, so
+    the hash that was kept is not read again."""
+    st = os.stat(path)
+    with open(path, "r+b") as fh:
+        fh.write(bytes(st.st_size))
+    os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns))
+
+
+def back(path, book):
+    """The book downloaded again: the same file, size and time."""
+    st = os.stat(path)
+    with open(path, "r+b") as fh:
+        fh.write(book)
+    os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns))
+
+
+def test_a_file_macos_keeps_in_icloud_is_not_opened_and_waits(plugged, home, monkeypatch):  # noqa: F811
+    mac, books, cfg, _ = plugged
+    a_book(books / "One.epub", "One")
+    two = a_book(books / "Two.epub", "Two")
+    tokobo.books(str(books), str(home / "state"))  # the app's list: both hashes are kept
+    book = open(two, "rb").read()
+    not_the_book(two)
+    away = {two}
+    monkeypatch.setattr(tokobo, "_away", lambda path: path in away)
+    out = runner.sync(mac, cfg)
+    assert on_kobo(home) == ["One.epub"]
+    assert f"Two.epub not put on the Kobo yet: this computer could not read it ({tokobo.IN_ICLOUD})." in out.message
+    assert [b["kobo"] for b in tokobo.books(str(books), str(home / "state")) if b["name"] == "Two.epub"] == ["waiting"]
+    back(two, book)
+    away.clear()
+    assert runner.sync(mac, cfg).message == "1 book put on the Kobo. Eject before unplugging."
+    assert on_kobo(home) == ["One.epub", "Two.epub"]
+
+
+def test_a_book_refused_as_not_an_epub_is_looked_at_again_at_every_plug_in(plugged, home):  # noqa: F811
+    mac, books, cfg, _ = plugged
+    two = a_book(books / "Two.epub", "Two")
+    tokobo.books(str(books), str(home / "state"))
+    book = open(two, "rb").read()
+    not_the_book(two)  # as a version before this one read it: not marked as kept in iCloud
+    out = runner.sync(mac, cfg)
+    assert "Two.epub not put on the Kobo: it is not an EPUB that can be read." in out.message
+    logged = (home / "state" / runner.LOG_FILE).read_text()
+    assert "warning an EPUB could not be read as one: BadZipFile: File is not a zip file" in logged  # what the ZIP reader said
+    assert runner.sync(mac, cfg).message == ""  # looked at again, and not said again
+    back(two, book)
+    assert runner.sync(mac, cfg).message == "1 book put on the Kobo. Eject before unplugging."
+    assert on_kobo(home) == ["Two.epub"]

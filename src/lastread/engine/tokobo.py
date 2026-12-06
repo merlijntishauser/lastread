@@ -89,26 +89,38 @@ def books_in(folder: str) -> list[str]:
 def drm(path: str) -> str:
     """Why this EPUB would not open on the Kobo, "" when it would (P2).
     Unread when it is this computer that cannot read the file: that says
-    nothing about the book."""
+    nothing about the book. A file macOS keeps in iCloud is not opened at
+    all: a sync the Kobo started can read something that is not the book
+    there, without an error (P9)."""
+    if _away(path):
+        raise Unread(IN_ICLOUD)
     try:
-        return _drm(path)
+        why = _drm(path)
     except OSError as ex:
         raise Unread(_why_unread(path, ex)) from ex
+    if why == NOT_AN_EPUB and _away(path):  # taken off the disk while it was read
+        raise Unread(IN_ICLOUD)
+    return why
 
 
 SF_DATALESS = 0x40000000  # macOS: the file's contents are in iCloud, not on this disk
+IN_ICLOUD = "macOS keeps it in iCloud, not on this computer; open its folder in the Finder to download it"
+# Of the refusals, the one a read that went wrong here can give: looked at again at every plug-in (P9).
+NOT_AN_EPUB = "it is not an EPUB that can be read"
+
+
+def _away(path: str) -> bool:
+    """Whether macOS keeps the file in iCloud and not on this disk."""
+    try:
+        return bool(getattr(os.stat(path), "st_flags", 0) & SF_DATALESS)
+    except OSError:
+        return False
 
 
 def _why_unread(path: str, ex: OSError) -> str:
     """Why a file here could not be read, in words that say what to do when
     macOS keeps it in iCloud: a sync the Kobo started is not let in there."""
-    try:
-        away = getattr(os.stat(path), "st_flags", 0) & SF_DATALESS
-    except OSError:
-        away = 0
-    if away:
-        return "macOS keeps it in iCloud, not on this computer; open its folder in the Finder to download it"
-    return ex.strerror or str(ex)
+    return IN_ICLOUD if _away(path) else ex.strerror or str(ex)
 
 
 def _drm(path: str) -> str:
@@ -125,8 +137,9 @@ def _drm(path: str) -> str:
                 methods = {el.get("Algorithm", "") for el in root.iter() if el.tag.rsplit("}", 1)[-1] == "EncryptionMethod"}
                 if methods - FONTS:
                     return "it is encrypted (DRM)"
-    except (zipfile.BadZipFile, ET.ParseError):
-        return "it is not an EPUB that can be read"
+    except (zipfile.BadZipFile, ET.ParseError) as ex:
+        log.warning("an EPUB could not be read as one: %s: %s", type(ex).__name__, ex)
+        return NOT_AN_EPUB
     return ""
 
 
@@ -244,7 +257,7 @@ def put(folder: str, mount: str, device: str, state_dir: str, kepubify: str | No
     remembered = _remembered(state_dir)
     done = remembered["kobos"].setdefault(device, {})
     target = os.path.join(mount, FOLDER)
-    todo = [(p, sha) for p in books_in(folder) if (sha := _read(remembered, p)[0]) and sha not in done]
+    todo = [(p, sha) for p in books_in(folder) if (sha := _read(remembered, p)[0]) and (sha not in done or _again(done[sha]))]
     _keep(state_dir, remembered)
     if not todo:
         return r
@@ -279,9 +292,10 @@ def _put_each(r: Result, todo, there, mount: str, target: str, tmp: str, done: d
             r.unread.append((name, str(ex)))
             continue
         if why:
-            r.refused.append((name, why))
-            done[sha] = {"name": name, "at": _now(), "refused": why}
-            _keep(state_dir, remembered)
+            if sha not in done:  # one looked at again (_again) was said already
+                r.refused.append((name, why))
+                done[sha] = {"name": name, "at": _now(), "refused": why}
+                _keep(state_dir, remembered)
             continue
         if shutil.disk_usage(mount).free < size + SPARE:
             r.left, r.why_left = len(todo) - n, "full"
@@ -465,6 +479,8 @@ def _copy(path: str, target: str, name: str, sha: str) -> str:
     The partial copy is named by the book's hash, short whatever the name.
     Unread when it is the file here that fails, OSError when it is the Kobo."""
     partial = os.path.join(target, PARTIAL + sha[:16] + ".partial")
+    if _away(path):  # what a sync the Kobo started reads of it may not be the book (P9)
+        raise Unread(IN_ICLOUD)
     try:
         try:
             src = open(path, "rb")  # noqa: SIM115 (closed by the with below)
@@ -569,6 +585,13 @@ def _changed(remembered: dict, path: str) -> bool:
     except OSError:
         return True
     return remembered["files"].get(path, [])[:2] != [st.st_size, st.st_mtime_ns]
+
+
+def _again(given: dict) -> bool:
+    """Whether a book this Kobo did not get is looked at again: one refused
+    as not an EPUB, which a read gone wrong here says too (P9). DRM is
+    only found in a file that was read, and the Kobo's own refusals stay."""
+    return given.get("refused") == NOT_AN_EPUB
 
 
 def _where(given: dict) -> str:

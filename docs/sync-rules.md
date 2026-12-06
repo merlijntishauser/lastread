@@ -513,8 +513,13 @@ any other you put on it yourself (M10).
 - **P9** A file this computer cannot open is not taken for a broken book
   or one with DRM. It is said, with why, and tried again at the next
   plug-in: on a Mac that is a file macOS keeps in iCloud and not on the
-  disk, which a sync the Kobo started is not let in to.
-  Tests: `tests/test_put.py::test_a_file_this_computer_cannot_open_is_not_taken_for_a_broken_book`
+  disk, which a sync the Kobo started is not let in to. Such a file is
+  not opened at all, since what that sync reads of it need not be the
+  book. A book refused as not an EPUB that can be read is looked at again
+  at every plug-in, without saying so again, and goes once it can be read.
+  Tests: `tests/test_put.py::test_a_file_this_computer_cannot_open_is_not_taken_for_a_broken_book`,
+  `tests/test_put.py::test_a_file_macos_keeps_in_icloud_is_not_opened_and_waits`,
+  `tests/test_put.py::test_a_book_refused_as_not_an_epub_is_looked_at_again_at_every_plug_in`
 - **P6** Only files are written: the Kobo's database is never touched for
   this. In server mode the computer does it, and no book goes to the
   server.

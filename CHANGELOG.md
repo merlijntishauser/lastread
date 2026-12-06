@@ -7,6 +7,21 @@ minor version may change behaviour; the notes will say so.
 
 ## Unreleased
 
+### Fixed
+
+- **A book macOS keeps in iCloud is no longer refused as a broken EPUB,
+  this time for real.** 0.32.0 expected macOS to refuse a sync the Kobo
+  started when it read such a file. It does not always: the sync can read
+  something that is not the book, without an error, and the book was
+  refused as "not an EPUB that can be read". A file macOS has taken off
+  the disk is now not opened at all; the sync says it is in iCloud, and
+  tries again at the next plug-in.
+- **A book refused as not an EPUB that can be read is looked at again at
+  every plug-in**, without saying so again, and goes once it can be read.
+  A book refused that way by an earlier version goes at the next plug-in.
+- **Why a book is not an EPUB that can be read is in the log** (what the
+  ZIP reader said), without the book's name.
+
 ## 0.33.0 - 2026-11-23
 
 ### Changed
