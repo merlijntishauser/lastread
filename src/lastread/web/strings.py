@@ -416,6 +416,8 @@ T = {
     "a_syncing": "{on} of {n} syncing",
     "a_make_admin": "Make admin",
     "a_remove_admin": "Remove admin",
+    "a_remove_admin_confirm": "Take {name}'s admin rights away? Their books and their sync stay as they are.",
+    "a_remove_admin_confirm_own": "Give up your own admin rights? Only another admin can give them back to you.",
     "a_remove": "Remove reader",
     "a_remove_confirm": "Remove {name} and everything Lastread holds for them: books, selection, reading minutes, snapshots, devices and token? Their Hardcover shelf is not touched. This cannot be undone.",
     "a_server": "This server",

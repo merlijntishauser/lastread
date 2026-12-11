@@ -630,7 +630,11 @@ def test_the_page_chooses_the_folder_asks_before_many_and_shows_what_was_refused
     inside.post("/settings/to-kobo", data={"folder": str(many), "yes": "1"}, headers=ORIGIN)
     assert config.load().to_kobo == str(many)
 
+    # Stopping asks first, on a page of its own without JavaScript.
     r = inside.post("/settings/to-kobo/off", headers=ORIGIN, follow_redirects=False)
+    assert r.status_code == 200 and "<h2>No more books from this folder go on the Kobo. The ones on it stay.</h2>" in r.text
+    assert 'href="/settings#tokobo">Cancel</a>' in r.text and config.load().to_kobo == str(many)
+    r = inside.post("/settings/to-kobo/off", data={"confirmed": "1"}, headers=ORIGIN, follow_redirects=False)
     assert r.headers["location"] == "/settings?ok=tokobo_off#tokobo" and config.load().to_kobo == ""
 
 

@@ -7,6 +7,17 @@ minor version may change behaviour; the notes will say so.
 
 ## Unreleased
 
+### Changed
+
+- **Lastread asks before it removes something without JavaScript too.**
+  Removing a reader, a device, a token or a book on Hardcover, starting
+  over on another account, stopping the stats or the folder, and going
+  live asked in a dialog, and did it at one click when the browser did
+  not run the page's script. The question is now a page of its own then,
+  as *Set all* already had.
+- **Remove admin asks first.** It took a reader's admin rights at one
+  click, your own included.
+
 ## 0.33.1 - 2026-12-06
 
 ### Fixed

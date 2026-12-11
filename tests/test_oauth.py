@@ -310,8 +310,8 @@ def test_connecting_on_the_page(tmp_path, monkeypatch, hc):
     assert ">Connect to Hardcover</button>" not in done and "<summary>Paste a token instead</summary>" in done
 
     # Disconnecting ends it at Hardcover too, and syncing is back in dry run.
-    c.post("/settings/live", data={"live": "1"}, headers=ANNA)
-    c.post("/settings/token/remove", headers=ANNA)
+    c.post("/settings/live", data={"live": "1", "confirmed": "1"}, headers=ANNA)
+    c.post("/settings/token/remove", data={"confirmed": "1"}, headers=ANNA)
     assert hc.asked("revoke") == [{"token": "hc_rt_1", "token_type_hint": "refresh_token", "client_id": "an-app-id"}]
     assert accounts.token_kind(db, "anna") == "" and accounts.get(db, "anna")["hardcover_live"] == 0
 

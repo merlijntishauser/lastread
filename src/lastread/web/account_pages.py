@@ -121,20 +121,38 @@ def needs_you(found: dict | None, link: bool = True) -> str:
     return f'<div class="needsyou" role="status">{marks.line("warn", found["text"], more)}</div>'
 
 
-def confirm_bulk(n: int, mode: str, q: str, f: str, back: str) -> str:
-    """The question before "Set all in this list", for a browser without JS
-    (with JS, kobo.js asks the same in a dialog). The list goes on as its
-    search and filter, with the count asked about."""
-    keep = "".join(
-        f'<input type="hidden" name="{k}" value="{e(v)}">'
-        for k, v in (("q", q), ("f", f), ("n", str(n)), ("mode", mode), ("back", back), ("bulk", "1"), ("confirmed", "1"))
-    )
+def confirm(question: str, action: str, fields: dict[str, str], yes: str, cancel: str, kind: str = "danger", what: str = "") -> str:
+    """The question a form asks before it does something, as a page of its own, for a browser
+    without JS (with JS, kobo.js asks the same in a dialog: data-confirm). fields: what the form
+    sent, which goes along again with the answer. kind: the class of the button that says yes."""
+    keep = "".join(f'<input type="hidden" name="{k}" value="{e(v)}">' for k, v in (fields | {"confirmed": "1"}).items())
     return (
-        f'<main class="cards"><section class="card"><h2>{e(T["confirm_bulk"][n != 1].format(n=n, mode=T[mode]))}</h2>'
-        f"<p>{e(T['confirm_bulk_what'])}</p>"
-        f'<div class="btnrow"><form method="post" action="/mode">{keep}<button class="solid">{e(T["confirm_bulk_yes"].format(mode=T[mode]))}</button></form>'
-        f'<a class="details" href="{e("/?" + back if back else "/")}">{T["cancel"]}</a></div></section></main>'
+        f'<main class="cards"><section class="card"><h2>{e(question)}</h2>'
+        + (f"<p>{e(what)}</p>" if what else "")
+        + f'<div class="btnrow"><form method="post" action="{e(action)}">{keep}<button class="{kind}">{e(yes)}</button></form>'
+        f'<a class="details" href="{e(cancel)}">{T["cancel"]}</a></div></section></main>'
     )
+
+
+def confirm_bulk(n: int, mode: str, q: str, f: str, back: str) -> str:
+    """The question before "Set all in this list". The list goes on as its
+    search and filter, with the count asked about."""
+    return confirm(
+        T["confirm_bulk"][n != 1].format(n=n, mode=T[mode]),
+        "/mode",
+        {"q": q, "f": f, "n": str(n), "mode": mode, "back": back, "bulk": "1"},
+        T["confirm_bulk_yes"].format(mode=T[mode]),
+        "/?" + back if back else "/",
+        "solid",
+        T["confirm_bulk_what"],
+    )
+
+
+def role_question(reader, me) -> str:
+    """What is asked before a reader stops being an admin; it is another question for the one who asks it of themselves."""
+    if reader["name"] == me["name"]:
+        return T["a_remove_admin_confirm_own"]
+    return T["a_remove_admin_confirm"].format(name=reader["display_name"] or reader["name"])
 
 
 def bulk_changed(was: int, now: int, back: str) -> str:
@@ -502,7 +520,9 @@ def admin(me, rows: list[dict], problems: list, storage: dict, can_store: bool, 
         )
         name = f'<input type="hidden" name="name" value="{e(r["name"])}">'
         role = (
-            f'<form method="post" action="/admin/role">{name}<input type="hidden" name="admin" value="{0 if r["is_admin"] else 1}">'
+            '<form method="post" action="/admin/role"'
+            + (f' data-confirm="{e(role_question(r, me))}"' if r["is_admin"] else "")
+            + f'>{name}<input type="hidden" name="admin" value="{0 if r["is_admin"] else 1}">'
             f"<button>{T['a_remove_admin'] if r['is_admin'] else T['a_make_admin']}</button></form>"
         )
         remove = (

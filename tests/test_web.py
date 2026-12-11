@@ -142,7 +142,10 @@ def test_getting_started_says_the_four_steps_until_the_reader_goes_live(tmp_path
         in card
     )
     went = c.post(
-        "/settings/live", data={"live": "1", "back": "/"}, headers={**h, "Origin": "https://kobo.example.org"}, follow_redirects=False
+        "/settings/live",
+        data={"live": "1", "back": "/", "confirmed": "1"},
+        headers={**h, "Origin": "https://kobo.example.org"},
+        follow_redirects=False,
     )
     assert went.status_code == 303 and went.headers["location"] == "/"
     # Going live is the last step, so Getting started is over.
@@ -625,6 +628,27 @@ def test_how_many_books_the_list_shows_at_first_is_the_readers_choice(tmp_path, 
     # Only the four choices.
     assert c.post("/settings/list", data={"size": "7"}, headers=h).status_code == 400
     assert "Choose 25, 50, 100 or all of them." in c.post("/settings/list", data={"size": "lots"}, headers=h).text
+
+
+def test_remove_from_hardcover_asks_first_without_js(tmp_path, monkeypatch):
+    c = client(tmp_path, monkeypatch)
+    h = {"Remote-User": "robin", "Origin": "https://kobo.example.org"}
+    c.get("/", headers=h)
+    import lastread.web.app as web
+
+    removed = []
+    monkeypatch.setattr(web.hardcover, "Client", lambda token: None)
+    monkeypatch.setattr(web.job, "remove", lambda con, reader, cid, hc: removed.append((reader, cid)))
+    sent = {"id": "old", "back": "f=all"}
+    r = c.post("/remove", data=sent, headers=h, follow_redirects=False)
+    assert r.status_code == 200 and "<h2>Remove this book from your Hardcover shelf?</h2>" in r.text and removed == []
+    assert '<input type="hidden" name="id" value="old">' in r.text and '<input type="hidden" name="confirmed" value="1">' in r.text
+    assert '<a class="details" href="/?f=all&amp;at=old#b-old">Cancel</a>' in r.text  # back to the book's row
+    assert c.post("/remove", data=sent | {"confirmed": "1"}, headers=h | {"Origin": "https://evil.example"}).status_code == 403
+    assert c.post("/remove", data=sent | {"confirmed": "1"}, headers={"Origin": "https://kobo.example.org"}).status_code == 403
+    assert removed == []
+    r = c.post("/remove", data=sent | {"confirmed": "1"}, headers=h, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/?f=all&at=old#b-old" and removed == [("robin", "old")]
 
 
 def test_set_all_in_this_list_asks_first_without_js_and_takes_the_whole_list(tmp_path, monkeypatch):

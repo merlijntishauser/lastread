@@ -1470,14 +1470,15 @@ def research(request: Request, id: str = Form(...), q: str = Form(""), back: str
 
 
 @app.post("/remove")
-def remove(request: Request, id: str = Form(...), back: str = Form("")):
-    if bad := check_origin(request):
+def remove(request: Request, id: str = Form(...), back: str = Form(""), confirmed: str = Form("")):
+    con, me, bad = guard(request)
+    if bad:
         return bad
-    reader = reader_for(request)
-    if reader is None:
-        return PlainTextResponse(T["unknown_user"], status_code=403)
+    reader = me["name"]
+    if not confirmed:
+        cancel = to_row(back, id).headers["location"]
+        return asking(request, me, "books", T["confirm_remove"], T["remove_hc"], cancel, id=id, back=back)
     try:
-        con = db()
         job.remove(con, reader, id, hardcover.Client(accounts.token_for(con, reader)))
     except hardcover.HardcoverError as ex:
         return PlainTextResponse(str(ex), status_code=502)
@@ -1591,14 +1592,23 @@ def settings(request: Request, ok: str = "", show: str = ""):
     return resp
 
 
-def change(request: Request, ok: str, fn, back: str = ""):
+def asking(request: Request, me, page: str, question: str, yes: str, cancel: str, kind: str = "danger", **fields: str) -> HTMLResponse:
+    """The question before a form does something, on a page of its own. kobo.js asks it in a dialog and
+    says so (confirmed); a form that comes without that was sent without JS, or by one that did not ask."""
+    return HTMLResponse(frame_for(me, page, account_pages.confirm(question, request.url.path, fields, yes, cancel, kind)))
+
+
+def change(request: Request, ok: str, fn, back: str = "", ask=None):
     """One settings form: fn(con, reader name) makes the change; a refusal
     comes back on the page, next to the form. back "/": the form stands on
     Getting started, and the reader goes back to the books, where the step
-    shows what changed."""
+    shows what changed. ask(con, me): the page with the question to answer
+    first (asking), or None."""
     con, me, bad = guard(request)
     if bad:
         return bad
+    if ask and (question := ask(con, me)):
+        return question
     try:
         fn(con, me["name"])
     except accounts.AccountError as ex:
@@ -1627,14 +1637,29 @@ def settings_collection(request: Request, collection: str = Form("")):
 
 
 @app.post("/settings/live")
-def settings_live(request: Request, live: str = Form("0"), back: str = Form("")):
-    return change(request, "live" if live == "1" else "dry", lambda con, name: accounts.set_live(con, name, live == "1"), back)
+def settings_live(request: Request, live: str = Form("0"), back: str = Form(""), confirmed: str = Form("")):
+    def ask(con, me):
+        if confirmed or live != "1":  # back to dry run asks nothing
+            return None
+        cancel = "/" if back == "/" else "/settings#hardcover"
+        return asking(request, me, "settings", T["s_go_live_confirm"], T["s_go_live"], cancel, "primary", live="1", back=back)
+
+    return change(request, "live" if live == "1" else "dry", lambda con, name: accounts.set_live(con, name, live == "1"), back, ask)
 
 
 @app.post("/settings/start-over")
-def settings_start_over(request: Request):
+def settings_start_over(request: Request, confirmed: str = Form("")):
     """Move to the account the connection is for: see state.start_over."""
-    return change(request, "start_over", lambda con, name: state.start_over(con, name))
+
+    def ask(con, me):
+        bound = state.hardcover_account(con, me["name"])
+        if confirmed or not bound:
+            return None
+        names = {"old": "@" + bound[1], "new": "@" + (me["hardcover_user"] or bound[1])}
+        question, yes = T["s_start_over_confirm"].format(**names), T["s_start_over"].format(**names)
+        return asking(request, me, "settings", question, yes, "/settings#hardcover")
+
+    return change(request, "start_over", lambda con, name: state.start_over(con, name), ask=ask)
 
 
 @app.post("/settings/devices/add")
@@ -1643,8 +1668,13 @@ def settings_device_add(request: Request, device: str = Form(""), hash: str = Fo
 
 
 @app.post("/settings/devices/remove")
-def settings_device_remove(request: Request, hash: str = Form("")):
-    return change(request, "device_removed", lambda con, name: accounts.remove_device(con, name, hash))
+def settings_device_remove(request: Request, hash: str = Form(""), confirmed: str = Form("")):
+    def ask(con, me):
+        if confirmed:
+            return None
+        return asking(request, me, "settings", T["s_device_remove_confirm"], T["s_device_remove"], "/settings#devices", hash=hash)
+
+    return change(request, "device_removed", lambda con, name: accounts.remove_device(con, name, hash), ask=ask)
 
 
 @app.post("/settings/token")
@@ -1886,12 +1916,14 @@ def settings_to_kobo(request: Request, folder: str = Form(""), yes: str = Form("
 
 
 @app.post("/settings/to-kobo/off")
-def settings_to_kobo_off(request: Request):
+def settings_to_kobo_off(request: Request, confirmed: str = Form("")):
     con, me, bad = guard(request)
     if bad:
         return bad
     if not local:
         return PlainTextResponse(T["not_in_server_mode"], status_code=404)
+    if not confirmed:
+        return asking(request, me, "settings", T["s_tokobo_stop_confirm"], T["s_tokobo_stop"], "/settings#tokobo")
     cfg = computer_config.load()
     cfg.to_kobo = ""
     computer_config.save(cfg)
@@ -1915,24 +1947,38 @@ def settings_export(request: Request):
 
 
 @app.post("/settings/stats/token")
-def settings_stats_token(request: Request):
+def settings_stats_token(request: Request, confirmed: str = Form("")):
     """Make (or replace) the stats token. It is shown once, on the page
     this redirects to; only its hash is kept."""
     con, me, bad = guard(request)
     if bad:
         return bad
+    if me["stats_token_sha256"] and not confirmed:  # the first one replaces nothing
+        return asking(request, me, "settings", T["s_stats_new_confirm"], T["s_stats_new"], "/settings#stats", "solid")
     key = _keep_to_show(me["name"], accounts.new_stats_token(con, me["name"]))
     return RedirectResponse(f"/settings?ok=stats_on&show={key}#stats", status_code=303)
 
 
 @app.post("/settings/stats/off")
-def settings_stats_off(request: Request):
-    return change(request, "stats_off", lambda con, name: accounts.clear_stats_token(con, name))
+def settings_stats_off(request: Request, confirmed: str = Form("")):
+    def ask(con, me):
+        if confirmed:
+            return None
+        return asking(request, me, "settings", T["s_stats_off_confirm"], T["s_stats_turn_off"], "/settings#stats")
+
+    return change(request, "stats_off", lambda con, name: accounts.clear_stats_token(con, name), ask=ask)
 
 
 @app.post("/settings/token/remove")
-def settings_token_remove(request: Request):
-    return change(request, "token_removed", lambda con, name: accounts.clear_token(con, name))
+def settings_token_remove(request: Request, confirmed: str = Form("")):
+    def ask(con, me):
+        if confirmed:
+            return None
+        connected = oauth.available() and accounts.token_kind(con, me["name"]) == "oauth"
+        question, yes = ("s_disconnect_confirm", "s_disconnect") if connected else ("s_token_remove_confirm", "s_token_remove")
+        return asking(request, me, "settings", T[question], T[yes], "/settings#hardcover")
+
+    return change(request, "token_removed", lambda con, name: accounts.clear_token(con, name), ask=ask)
 
 
 def admin_page(con, me, ok: str = "", err: str = "", status: int = 200) -> HTMLResponse:
@@ -1956,10 +2002,12 @@ def admin(request: Request, ok: str = ""):
 
 
 @app.post("/admin/role")
-def admin_role(request: Request, name: str = Form(...), admin: str = Form("0")):
+def admin_role(request: Request, name: str = Form(...), admin: str = Form("0"), confirmed: str = Form("")):
     con, me, bad = guard(request, admin=True)
     if bad:
         return bad
+    if admin != "1" and not confirmed and (who := accounts.get(con, name)):  # making someone an admin asks nothing
+        return asking(request, me, "admin", account_pages.role_question(who, me), T["a_remove_admin"], "/admin", name=name, admin="0")
     try:
         accounts.set_admin(con, name, admin == "1")
     except accounts.AccountError as ex:
@@ -1969,10 +2017,13 @@ def admin_role(request: Request, name: str = Form(...), admin: str = Form("0")):
 
 
 @app.post("/admin/remove")
-def admin_remove(request: Request, name: str = Form(...)):
+def admin_remove(request: Request, name: str = Form(...), confirmed: str = Form("")):
     con, me, bad = guard(request, admin=True)
     if bad:
         return bad
+    if not confirmed and (who := accounts.get(con, name)):
+        question = T["a_remove_confirm"].format(name=who["display_name"] or name)
+        return asking(request, me, "admin", question, T["a_remove"], "/admin", name=name)
     try:
         accounts.remove_reader(con, name, DATA)
     except accounts.AccountError as ex:

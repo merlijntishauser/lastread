@@ -556,6 +556,39 @@ def test_set_all_shown_asks_on_a_page_without_js(browser, base_url):
     ctx.close()
 
 
+def test_the_server_asks_before_a_device_goes_without_js(browser, base_url):
+    ctx = browser.new_context(viewport={"width": 1280, "height": 800}, java_script_enabled=False, extra_http_headers={"Remote-User": "sam"})
+    page = ctx.new_page()
+    page.goto(base_url + "/settings")
+    page.fill("#device", "kobo-asks")
+    page.fill("#hash", "cd" * 32)
+    page.click("form[action='/settings/devices/add'] button")
+    page.click(".devices button.danger")
+    assert page.inner_text("main h2") == "Remove this device? Uploads from it stop; the books it already uploaded stay."
+    shot(page, "kobo-confirm-remove.png")
+    page.click("main a.details")  # Cancel: it is still there
+    assert "kobo-asks" in page.inner_text(".devices")
+    page.click(".devices button.danger")
+    page.click("main form[action='/settings/devices/remove'] button")
+    assert page.locator(".devices").count() == 0
+    ctx.close()
+
+
+def test_a_question_answered_in_the_dialog_is_not_asked_again(browser, base_url):
+    ctx, page = new_page(browser, base_url)
+    sent = []
+    page.route("**/remove", lambda route: (sent.append(route.request.post_data), route.fulfill(status=502, body="not today")))
+    page.on("dialog", lambda d: d.accept())
+    page.evaluate(
+        """() => { const box = document.querySelector('dialog.details, #details'), f = document.createElement('form');
+        f.method = 'post'; f.action = '/remove'; f.dataset.confirm = 'Sure?'; f.innerHTML = '<input name="id" value="b01"><button>Go</button>';
+        box.append(f); f.requestSubmit(); }"""
+    )
+    page.wait_for_timeout(300)
+    assert len(sent) == 1 and 'name="confirmed"' in sent[0]
+    ctx.close()
+
+
 # What is on top of the control that has keyboard focus, if it is not the control itself.
 COVERED = """() => { const el = document.activeElement; if (!el || el === document.body) return '';
   const r = el.getBoundingClientRect();

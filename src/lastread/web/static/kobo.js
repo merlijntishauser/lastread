@@ -207,6 +207,7 @@ document.querySelectorAll('dialog').forEach(d => d.addEventListener('click', ev 
     ev.stopPropagation();
     if (f.dataset.confirm && !ask(f)) return;
     const data = new FormData(f);
+    if (f.dataset.confirm) data.set('confirmed', '1');
     const btn = f.querySelector('button'); if (btn) btn.disabled = true;
     const r = await fetch(f.action, { method: 'POST', body: data, headers: { 'X-Requested-With': 'fetch' } });
     if (!r.ok) { if (btn) btn.disabled = false; alert(await r.text()); return; }

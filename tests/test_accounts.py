@@ -3,6 +3,7 @@ encrypted Hardcover token, and the admin page."""
 
 import gzip
 import hashlib
+import html
 import importlib
 import os
 import re
@@ -170,9 +171,9 @@ def test_devices_add_upload_remove(tmp_path, monkeypatch):
     assert up.status_code == 200 and up.json()["reader"] == "anna" and up.json()["device"] == "kobo-anna"
     assert "Mine Now" in c.get("/", headers=ANNA).text and "Old Finished" not in c.get("/", headers=ANNA).text
     # Someone else cannot remove it; she can, and then the token is refused.
-    c.post("/settings/devices/remove", data={"hash": digest}, headers=ROBIN)
+    c.post("/settings/devices/remove", data={"hash": digest, "confirmed": "1"}, headers=ROBIN)
     assert len(accounts.devices(st, "anna")) == 1
-    c.post("/settings/devices/remove", data={"hash": digest}, headers=ANNA)
+    c.post("/settings/devices/remove", data={"hash": digest, "confirmed": "1"}, headers=ANNA)
     assert accounts.devices(st, "anna") == []
     assert c.put("/upload", content=b"x", headers={"Authorization": "Bearer anna-token"}).status_code == 401
     assert "Mine Now" in c.get("/", headers=ANNA).text  # what was uploaded stays
@@ -193,7 +194,7 @@ def test_a_connection_to_another_account_offers_to_start_over_on_it(tmp_path, mo
     assert "Start over on @anna_reads" in page
     assert c.post("/settings/start-over", headers={**ANNA, "Origin": "https://evil.example"}).status_code == 403
     assert state.hardcover_account(st, "anna") == (2, "anna_old")
-    r = c.post("/settings/start-over", headers=ANNA, follow_redirects=False)
+    r = c.post("/settings/start-over", data={"confirmed": "1"}, headers=ANNA, follow_redirects=False)
     assert r.status_code == 303 and state.hardcover_account(st, "anna") is None
     assert "Started over." in c.get(r.headers["location"], headers=ANNA).text
 
@@ -202,7 +203,7 @@ def test_token_is_checked_encrypted_and_never_shown(tmp_path, monkeypatch):
     c, st = client(tmp_path, monkeypatch)
     monkeypatch.setattr(hardcover, "Client", Hardcover)
     c.post("/signup", headers=ANNA)
-    r = c.post("/settings/live", data={"live": "1"}, headers=ANNA)
+    r = c.post("/settings/live", data={"live": "1", "confirmed": "1"}, headers=ANNA)
     assert r.status_code == 400 and "Connect to Hardcover first." in r.text
     r = c.post("/settings/token", data={"token": "wrong"}, headers=ANNA)
     assert r.status_code == 400 and "The token was not stored." in r.text and "Hardcover does not accept your token" in r.text
@@ -225,9 +226,9 @@ def test_live_and_remove_token(tmp_path, monkeypatch):
     monkeypatch.setattr(hardcover, "Client", Hardcover)
     c.post("/signup", headers=ANNA)
     c.post("/settings/token", data={"token": SECRET}, headers=ANNA)
-    assert c.post("/settings/live", data={"live": "1"}, headers=ANNA, follow_redirects=False).status_code == 303
+    assert c.post("/settings/live", data={"live": "1", "confirmed": "1"}, headers=ANNA, follow_redirects=False).status_code == 303
     assert accounts.get(st, "anna")["hardcover_live"] == 1
-    c.post("/settings/token/remove", headers=ANNA)
+    c.post("/settings/token/remove", data={"confirmed": "1"}, headers=ANNA)
     anna = accounts.get(st, "anna")
     assert anna["hardcover_token_enc"] is None and anna["hardcover_live"] == 0  # no token: back to dry run
     assert "Not connected yet" in c.get("/settings", headers=ANNA).text
@@ -306,7 +307,7 @@ def test_env_token_moves_into_the_database_once(tmp_path, monkeypatch):
     assert accounts.token_state(st, "robin") == "stored" and accounts.token_for(st, "robin") == "legacy-token"
     assert b"legacy-token" not in open(tmp_path / "state.db", "rb").read()
     # Removed on the page stays removed, also after a restart with the variable still set.
-    c.post("/settings/token/remove", headers=ROBIN)
+    c.post("/settings/token/remove", data={"confirmed": "1"}, headers=ROBIN)
     accounts.bootstrap(st, str(tmp_path / "readers.yaml"), str(tmp_path / "devices.yaml"))
     assert accounts.token_for(st, "robin") == ""
 
@@ -372,16 +373,74 @@ def test_admin_page_is_for_admins_and_shows_counts_only(tmp_path, monkeypatch):
 def test_admin_roles_and_the_last_admin(tmp_path, monkeypatch):
     c, st = client(tmp_path, monkeypatch)
     c.post("/signup", headers=ANNA)
-    r = c.post("/admin/role", data={"name": "robin", "admin": "0"}, headers=ROBIN)
+    r = c.post("/admin/role", data={"name": "robin", "admin": "0", "confirmed": "1"}, headers=ROBIN)
     assert r.status_code == 400 and "only admin" in r.text and accounts.get(st, "robin")["is_admin"] == 1
-    r = c.post("/admin/remove", data={"name": "robin"}, headers=ROBIN)
+    r = c.post("/admin/remove", data={"name": "robin", "confirmed": "1"}, headers=ROBIN)
     assert r.status_code == 400 and accounts.get(st, "robin") is not None
     assert c.post("/admin/role", data={"name": "anna", "admin": "1"}, headers=ROBIN, follow_redirects=False).status_code == 303
     assert c.get("/admin", headers=ANNA).status_code == 200
     # With two admins one may step down, and lands on Settings.
-    r = c.post("/admin/role", data={"name": "robin", "admin": "0"}, headers=ROBIN, follow_redirects=False)
+    r = c.post("/admin/role", data={"name": "robin", "admin": "0", "confirmed": "1"}, headers=ROBIN, follow_redirects=False)
     assert r.headers["location"] == "/settings?ok=role" and c.get("/admin", headers=ROBIN).status_code == 403
     assert c.post("/admin/role", data={"name": "nobody", "admin": "1"}, headers=ANNA).status_code == 400
+
+
+def forms_that_ask(page):
+    """(address, question, the fields it sends) of every form on a page that kobo.js asks about first."""
+    forms = re.findall(r'<form method="post" action="([^"]+)" data-confirm="([^"]*)">(.*?)</form>', page, re.S)
+    hidden = re.compile(r'<input type="hidden" name="([^"]+)" value="([^"]*)">')
+    return [(address, html.unescape(question), dict(hidden.findall(inside))) for address, question, inside in forms]
+
+
+def test_every_form_that_asks_asks_on_a_page_without_js(tmp_path, monkeypatch):
+    """What kobo.js asks in a dialog, the server asks of a browser that did not (no "confirmed"), and changes nothing."""
+    c, st = client(tmp_path, monkeypatch)
+    monkeypatch.setattr(hardcover, "Client", Hardcover)
+    c.post("/signup", headers=ANNA)
+    c.post("/admin/role", data={"name": "anna", "admin": "1"}, headers=ROBIN)
+    c.post("/settings/token", data={"token": SECRET}, headers=ANNA)
+    c.post("/settings/stats/token", headers=ANNA)
+    c.post("/settings/devices/add", data={"device": "kobo-anna", "hash": "ab" * 32}, headers=ANNA)
+    state.bind_account(st, "anna", {"id": 2, "username": "anna_old"})  # not the account her token is for: start over
+    before = list(st.iterdump())
+    asked = []
+    for path in ("/settings", "/admin"):
+        for address, question, fields in forms_that_ask(c.get(path, headers=ANNA).text):
+            r = c.post(address, data=fields, headers=ANNA, follow_redirects=False)
+            assert r.status_code == 200, address
+            assert question == html.unescape(re.search(r"<h2>(.*?)</h2>", r.text).group(1)), address
+            form = re.search(rf'<form method="post" action="{address}">(.*?)</form>', r.text, re.S).group(1)
+            sends = dict(re.findall(r'name="([^"]+)" value="([^"]*)"', form))
+            assert sends == fields | {"confirmed": "1"} | ({"back": ""} if address == "/settings/live" else {})
+            assert re.search(rf'<a class="details" href="{path}(#\w+)?">Cancel</a>', r.text), address
+            asked.append(address)
+    assert sorted(asked) == sorted(
+        ["/settings/token/remove", "/settings/start-over", "/settings/live", "/settings/devices/remove", "/settings/stats/token"]
+        + ["/settings/stats/off"]
+        + ["/admin/role", "/admin/remove"] * 2
+    )
+    assert list(st.iterdump()) == before
+    # Going back to dry run and making someone an admin take nothing away: they ask nothing.
+    assert c.post("/settings/live", data={"live": "0"}, headers=ANNA, follow_redirects=False).status_code == 303
+    assert c.post("/admin/role", data={"name": "robin", "admin": "1"}, headers=ANNA, follow_redirects=False).status_code == 303
+
+
+def test_taking_admin_rights_away_asks_first(tmp_path, monkeypatch):
+    c, st = client(tmp_path, monkeypatch)
+    c.post("/signup", headers=ANNA)
+    c.post("/admin/role", data={"name": "anna", "admin": "1"}, headers=ROBIN)
+    page = c.get("/admin", headers=ROBIN).text
+    asks = {f["name"]: q for a, q, f in forms_that_ask(page) if a == "/admin/role"}
+    assert asks["anna"] == "Take Anna B's admin rights away? Their books and their sync stay as they are."
+    assert asks["robin"] == "Give up your own admin rights? Only another admin can give them back to you."
+    r = c.post("/admin/role", data={"name": "anna", "admin": "0"}, headers=ROBIN, follow_redirects=False)
+    assert r.status_code == 200 and accounts.get(st, "anna")["is_admin"] == 1
+    # Neither another site nor someone who is no admin gets as far as the question.
+    assert c.post("/admin/role", data={"name": "anna", "admin": "0"}, headers=ROBIN | {"Origin": "https://evil.example"}).status_code == 403
+    r = c.post("/admin/role", data={"name": "anna", "admin": "0", "confirmed": "1"}, headers=ROBIN, follow_redirects=False)
+    assert r.status_code == 303 and accounts.get(st, "anna")["is_admin"] == 0
+    assert c.post("/admin/role", data={"name": "robin", "admin": "0"}, headers=ANNA).status_code == 403
+    assert c.post("/admin/role", data={"name": "nobody", "admin": "0"}, headers=ROBIN).status_code == 400
 
 
 def test_removing_a_reader_deletes_their_data_only(tmp_path, monkeypatch):
@@ -398,7 +457,7 @@ def test_removing_a_reader_deletes_their_data_only(tmp_path, monkeypatch):
     state.bind_account(st, "anna", {"id": 7, "username": "old"})  # her shelf on Hardcover
     st.execute("insert into tip_aside values ('anna', 'mine', '2099-01-01')")
     st.commit()
-    r = c.post("/admin/remove", data={"name": "anna"}, headers=ROBIN, follow_redirects=False)
+    r = c.post("/admin/remove", data={"name": "anna", "confirmed": "1"}, headers=ROBIN, follow_redirects=False)
     assert r.status_code == 303
     con = sqlite3.connect(tmp_path / "state.db")
     assert con.execute("select count(*) from reader where name='anna'").fetchone()[0] == 0
@@ -455,10 +514,15 @@ def test_stats_are_off_until_the_reader_makes_a_token(tmp_path, monkeypatch):
     assert c.get("/api/stats/robin", headers={"Authorization": token}).status_code == 401
     assert c.get(f"/api/stats/robin?token={token}").status_code == 401
     # A new token replaces the old one; turning it off closes the door.
-    new = re.search(r'<code class="secret">([^<]+)</code>', c.post("/settings/stats/token", headers=h).text).group(1)
+    new = re.search(r'<code class="secret">([^<]+)</code>', c.post("/settings/stats/token", data={"confirmed": "1"}, headers=h).text).group(
+        1
+    )
     assert new != token and c.get("/api/stats/robin", headers={"Authorization": f"Bearer {token}"}).status_code == 401
     assert c.get("/api/stats/robin", headers={"Authorization": f"Bearer {new}"}).status_code == 200
-    assert c.post("/settings/stats/off", headers=h, follow_redirects=False).headers["location"] == "/settings?ok=stats_off#stats"
+    assert (
+        c.post("/settings/stats/off", data={"confirmed": "1"}, headers=h, follow_redirects=False).headers["location"]
+        == "/settings?ok=stats_off#stats"
+    )
     assert c.get("/api/stats/robin", headers={"Authorization": f"Bearer {new}"}).status_code == 401
     # Another site cannot make someone a token.
     assert c.post("/settings/stats/token", headers={**ROBIN, "Origin": "https://evil.example"}).status_code == 403

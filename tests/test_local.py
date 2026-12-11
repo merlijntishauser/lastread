@@ -511,7 +511,8 @@ def test_the_token_goes_to_the_secret_store_from_the_page(local, monkeypatch):
     assert tuple(st_of(web).execute("select hardcover_token_enc, hardcover_user from reader").fetchone()) == (None, "sam")
     # Live, eject, and back.
     assert (
-        inside.post("/settings/live", data={"live": "1"}, headers=ORIGIN, follow_redirects=False).headers["location"] == "/settings?ok=live"
+        inside.post("/settings/live", data={"live": "1", "confirmed": "1"}, headers=ORIGIN, follow_redirects=False).headers["location"]
+        == "/settings?ok=live"
     )
     assert (
         inside.post("/settings/eject", data={"eject": "1"}, headers=ORIGIN, follow_redirects=False).headers["location"]
@@ -520,7 +521,7 @@ def test_the_token_goes_to_the_secret_store_from_the_page(local, monkeypatch):
     assert config.load().eject_after_sync is True and "The Kobo is ejected after a sync" in inside.get("/settings").text
     inside.post("/settings/eject", data={"eject": "0"}, headers=ORIGIN)
     assert config.load().eject_after_sync is False
-    inside.post("/settings/token/remove", headers=ORIGIN)
+    inside.post("/settings/token/remove", data={"confirmed": "1"}, headers=ORIGIN)
     assert mac.secrets == {} and st_of(web).execute("select hardcover_live from reader").fetchone()[0] == 0
 
 
