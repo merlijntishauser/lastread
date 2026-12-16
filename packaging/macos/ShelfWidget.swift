@@ -28,9 +28,7 @@ struct ShelfProvider: TimelineProvider {
 }
 
 /// Where a click on a book goes: the app, on Covers, at that book.
-func opening(_ book: Shelf.Book) -> URL {
-    URL(string: "kobo-hardcover-sync://book/" + (book.id.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""))!
-}
+func opening(_ book: Shelf.Book) -> URL { bookLink(book.id) }
 
 struct ShelfView: View {
     let entry: ShelfEntry

@@ -273,6 +273,8 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUserNotifi
     var about: NSWindow?  // About, the press (About.swift)
     var guide = GuidePlace()
     let guideSearch = GuideSearch()
+    /// Started by the launch agent for a plug-in: this process syncs and quits, and opens no window (handOver).
+    var syncsForMount = false
 
     func begin() { running += 1 }
 
@@ -287,6 +289,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUserNotifi
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         if ProcessInfo.processInfo.environment["KHS_TRIGGER"] == "mount" && !isPreview {
+            syncsForMount = true
             begin()
             DispatchQueue.global(qos: .userInitiated).async {
                 // Each notification as soon as the tool says it, not after
@@ -479,6 +482,10 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUserNotifi
         _ application: NSApplication, continue userActivity: NSUserActivity, restorationHandler: @escaping ([NSUserActivityRestoring]) -> Void
     ) -> Bool {
         guard let id = spotlitBook(userActivity) else { return false }
+        if syncsForMount {
+            handOver(bookLink(id))
+            return true
+        }
         openedByHand()
         model?.pane = .covers
         model?.spotlit = id
@@ -490,6 +497,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUserNotifi
         guard let url = urls.first, url.scheme == "kobo-hardcover-sync", url.host == "book",
             let id = URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedPath.dropFirst().removingPercentEncoding
         else { return }
+        if syncsForMount { return handOver(url) }
         openedByHand()
         model?.pane = .covers
         model?.spotlit = id
@@ -516,6 +524,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUserNotifi
 
     /// The window; before setup, its galley asks where the reading goes (Setup.swift).
     func openedByHand() {
+        if syncsForMount { return handOver() }
         if window != nil { return showWindow() }
         begin()
         NSApp.activate(ignoringOtherApps: true)
@@ -533,6 +542,40 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUserNotifi
             if !isPreview { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.offerToTrashOldCopies() } }
         }
         end()
+    }
+
+    // ---------- a window asked for during a sync the Kobo started ----------
+    /// launchd starts the launch agent's program only while no process of it runs: a window
+    /// kept open in the process it started for a plug-in let no later plug-in start a sync until
+    /// that window was closed. So that process opens none. A window asked for while it syncs (a
+    /// notification clicked, the app opened, a book in the widget or in Spotlight) opens in another
+    /// instance of the app: the one already running, or a new one; this one quits after its sync.
+    func handOver(_ link: URL? = nil) {
+        let me = ProcessInfo.processInfo.processIdentifier
+        if let id = Bundle.main.bundleIdentifier,
+            let other = NSRunningApplication.runningApplications(withBundleIdentifier: id).first(where: { $0.processIdentifier != me })
+        {
+            other.activate(options: [])  // its window is open: an instance opened by hand quits when its last one closes
+            return
+        }
+        let start = NSWorkspace.OpenConfiguration()
+        start.createsNewApplicationInstance = true
+        start.environment = ["KHS_TRIGGER": ""]  // the new instance opens the window and does not sync again
+        begin()  // this process waits for the new one to have started
+        let started: (NSRunningApplication?, Error?) -> Void = { _, error in
+            DispatchQueue.main.async {
+                if error != nil {  // the window here, then, as before: better than none
+                    self.syncsForMount = false
+                    if let link { self.application(NSApp, open: [link]) } else { self.openedByHand() }
+                }
+                self.end()
+            }
+        }
+        if let link {
+            NSWorkspace.shared.open([link], withApplicationAt: Bundle.main.bundleURL, configuration: start, completionHandler: started)
+        } else {
+            NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: start, completionHandler: started)
+        }
     }
 
     // ---------- an older copy beside this one ----------

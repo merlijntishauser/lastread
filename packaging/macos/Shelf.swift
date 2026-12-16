@@ -30,6 +30,12 @@ struct Shelf: Codable, Equatable {
     var empty = false  // set up, and no book read from a Kobo yet
 }
 
+/// The app, on Covers, at this book: where a book in the widget goes, and in Spotlight while a
+/// sync the Kobo started has the app (App.handOver).
+func bookLink(_ id: String) -> URL {
+    URL(string: "kobo-hardcover-sync://book/" + (id.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""))!
+}
+
 /// The book being read: the most recently read that is started and not finished.
 func readingNow(_ books: [BooksAnswer.Book]) -> BooksAnswer.Book? {
     books.filter { !$0.finished && $0.percent > 0 }.max { $0.lastRead < $1.lastRead }

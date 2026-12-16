@@ -18,6 +18,15 @@ minor version may change behaviour; the notes will say so.
 - **Remove admin asks first.** It took a reader's admin rights at one
   click, your own included.
 
+### Fixed
+
+- **Mac app: plugging the Kobo in again starts a sync, also after its
+  window was opened during the last one.** A window opened while a sync
+  the Kobo started was still running (by a click on its notification, or
+  by opening the app) belonged to that sync, and as long as it stayed
+  open, plugging the Kobo in did nothing. Such a window now opens apart
+  from the sync, which ends as it should.
+
 ## 0.33.1 - 2026-12-06
 
 ### Fixed

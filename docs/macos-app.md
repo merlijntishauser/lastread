@@ -118,6 +118,12 @@ started in three ways:
 - **By the launch agent, when a volume is mounted.** The agent sets
   `KHS_TRIGGER=mount`. The wrapper runs `sync --trigger mount`, shows each
   `NOTIFY|title|message` line the tool prints as a notification, and quits.
+  That process opens no window. launchd starts the agent's program only
+  while no process of it runs, so a window kept open there would let no
+  later plug-in start a sync until it was closed. A window asked for while
+  it syncs (a click on a notification, the app opened by hand, a book in
+  the widget or in Spotlight) opens in another instance of the app: the
+  one already open, or a new one started for it.
 - **Opened by hand, before setup.** It opens its window, whose galley
   asks where the reading goes (`Setup.swift`): on this computer, or with
   a server and its address, as two choices on a proof sheet. *Set up*
