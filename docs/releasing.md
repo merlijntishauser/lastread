@@ -51,8 +51,9 @@ What keeps a bad package of someone else out of a release
 Pins do not move by themselves, and security fixes stay out until they do.
 Dependabot (`.github/dependabot.yml`) makes a pull request each week for
 `uv.lock`, the actions and the `Dockerfile`, with versions at least a week
-old. A fix for a known vulnerability does not wait. The tests run on each;
-nothing is merged by itself.
+old. A fix for a known vulnerability does not wait, and neither does uv,
+since ghcr.io gives no dates: look at how old that version is yourself. The
+tests run on each; nothing is merged by itself.
 
 The README that PyPI shows is the repository's, with its pictures and
 links pointing at the tag on GitHub.

@@ -2,6 +2,7 @@
 # newer, tested like any other. A version waits a week first: a bad one is
 # mostly found within days. Security updates do not wait, and do not need this
 # file: they are switched on in the repository's settings.
+# uv does not wait either: ghcr.io does not say when an image was published.
 version: 2
 updates:
   # uv.lock: the packages, and what they need themselves.

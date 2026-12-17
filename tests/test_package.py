@@ -211,6 +211,12 @@ def test_something_moves_every_kind_of_pin():
         assert update["directory"] == "/" and update["schedule"]["interval"] == "weekly", kind
         assert update["cooldown"]["default-days"] >= 7, kind  # a bad version is mostly found within days
     assert by["uv"]["allow"] == [{"dependency-type": "all"}]  # also what the packages need themselves
+    # It looks a package up by its normalised name, and misses PyYAML for pyyaml.
+    import tomllib
+
+    project = tomllib.loads((root / "pyproject.toml").read_text())
+    named = [*project["project"]["dependencies"], *(d for group in project["dependency-groups"].values() for d in group)]
+    assert [n for d in named if (n := re.split(r"[=<>~! \[;]", d)[0]) != re.sub(r"[-_.]+", "-", n).lower()] == []
     # What it cannot read is a step before each tag.
     steps = (root / "docs" / "releasing.md").read_text().split("## The tag")[0]
     assert "PYTHON_BUILD" in steps and "KEPUBIFY" in steps and "Dependabot" in steps
