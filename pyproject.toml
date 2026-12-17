@@ -23,9 +23,9 @@ license = "MIT"
 license-files = ["LICENSE", "THIRD-PARTY-NOTICES.md"]
 authors = [{ name = "Merlijn Tishauser", email = "merlijn@ccadd.nl" }]
 dependencies = [
-    "fastapi==0.162.0",
-    "uvicorn==0.54.0",
-    "python-multipart==0.0.33",
+    "fastapi==0.167.0",
+    "uvicorn==0.56.0",
+    "python-multipart==0.0.34",
     "PyYAML==6.0.2",
     "cryptography==50.0.2",
 ]
@@ -43,7 +43,7 @@ kobo-hardcover-sync = "lastread.cli:main"  # the name until 0.20: existing trigg
 
 [dependency-groups]
 dev = ["pytest", "httpx", "ruff"]
-browser = ["playwright==1.63.0"]
+browser = ["playwright==1.65.3"]
 # What makes a release, so that uv.lock pins it too: the build system below
 # (packaging/wheel.sh holds the build to it), and the check of what PyPI shows.
 build = ["hatchling", "hatch-fancy-pypi-readme"]
