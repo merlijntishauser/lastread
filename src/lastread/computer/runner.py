@@ -34,6 +34,7 @@ ASKS = "Is this Kobo yours?"  # in place of a sync: a Kobo this computer has not
 CLICKED = "app"  # the trigger of Sync now in the Mac app: someone is waiting for an answer
 LOG_FILE = "agent.log"
 LOCK = "sync.lock"
+IMPORTED, UPLOADED = "last-import.sha256", "last-upload.sha256"  # the Kobo as the last sync of each mode left it
 WAITING = "kobo-plugged-in"  # left by a sync that found a Kobo while another sync ran: that one reads it before it ends (F4)
 RUNNING = "sync.running"  # what started the sync that runs now; there only while it runs, which the Mac app's window notices
 log = logging.getLogger(__name__)
@@ -175,9 +176,14 @@ def sync(
         def one(mount: str | None, started_by: str) -> Outcome:
             try:
                 if cfg.server:
-                    out = _sync_to_server(computer, cfg, mount, state_dir, opener, by_hand=not trigger, step=step)
+                    out = _sync_to_server(computer, cfg, mount, state_dir, opener, step=step)
                 else:
-                    out = _sync_here(computer, cfg, mount, state_dir, hardcover_client, by_hand=not trigger, step=step)
+                    out = _sync_here(computer, cfg, mount, state_dir, hardcover_client, step=step)
+            except Unreadable as ex:
+                out = Outcome(False, message=unreadable(computer, ex.why, by_hand=not trigger), about="Kobo")
+            except kobo_db.NotAKoboDatabase as ex:
+                log.error("not a Kobo database: %s", ex)
+                out = Outcome(False, FAILED, damaged(computer), about="Kobo")
             except Exception as ex:  # nothing this tool knows what to say about
                 log.exception("sync stopped by something unexpected")
                 out = Outcome(
@@ -254,7 +260,7 @@ def _plugged_in_meanwhile(computer: Computer, cfg: config.Config, state_dir: str
     if not mount or mount != read:
         return mount
     try:  # the same Kobo: only when it has changed since (unplugged, read on, plugged in again)
-        with open(os.path.join(state_dir, "last-upload.sha256" if cfg.server else "last-import.sha256")) as fh:
+        with open(os.path.join(state_dir, UPLOADED if cfg.server else IMPORTED)) as fh:
             seen = fh.read().split()[:1]
         return None if seen == [fingerprint(os.path.join(mount, KOBO_DB))] else mount
     except OSError:
@@ -407,9 +413,92 @@ def _keep_folder_collection(db: str, copy: str, state_dir: str, cfg: config.Conf
     return wrote
 
 
-def _sync_here(
-    computer: Computer, cfg: config.Config, mount: str | None, state_dir: str, client=None, by_hand: bool = False, step=lambda row: None
-) -> Outcome:
+class Unreadable(Exception):
+    """The Kobo's database could not be copied; `why` is the OSError. Nothing was written to the Kobo."""
+
+    def __init__(self, why: OSError):
+        super().__init__(str(why))
+        self.why = why
+
+
+@dataclass
+class Kobo:
+    """The Kobo of one sync, the same in both modes: its database copied to a
+    folder of this sync, and whether it is as the last sync left it."""
+
+    mount: str
+    copy: str  # the private copy everything reads from
+    seen: str  # its fingerprint, and `to`
+    to: str  # server mode: which server and token it was sent with, as another one has not had it
+    hash_file: str  # where the last sync kept `seen`
+    unchanged: bool
+
+    @property
+    def db(self) -> str:
+        return os.path.join(self.mount, KOBO_DB)
+
+    @classmethod
+    def read(cls, mount: str, tmp: str, state_dir: str, hash_file: str, to: str = "") -> Kobo:
+        """The copy in tmp, and the covers of the reader's own books kept. Unreadable when it cannot be."""
+        db = os.path.join(mount, KOBO_DB)
+        try:
+            seen = _seen(db, to)
+            copy = copy_database(db, tmp)
+        except OSError as ex:
+            log.error("cannot read the Kobo's database: %s", ex)
+            raise Unreadable(ex) from ex
+        hash_file = os.path.join(state_dir, hash_file)
+        try:
+            with open(hash_file) as fh:
+                unchanged = fh.read().strip() == seen
+        except FileNotFoundError:
+            unchanged = False
+        _keep_covers(copy, mount, state_dir)
+        return cls(mount, copy, seen, to, hash_file, unchanged)
+
+    def fill_isbns(self) -> None:
+        if filled := kobo_db.fill_isbns(self.copy, self.mount):
+            log.info("ISBN read from the book's own file: %d", filled)
+
+    def done(self) -> None:
+        """It was imported or uploaded as it is: not again until it changes."""
+        with open(self.hash_file, "w") as fh:
+            fh.write(self.seen + "\n")
+
+    def write(self, cfg: config.Config, state_dir: str, wanted, said: list[str], step) -> bool:
+        """What goes to the Kobo, after the rest of the sync: the books of the
+        EPUB folder, and the collections, checked on every plug-in. wanted():
+        the name of the synced books' collection and the ids in it, asked
+        once the books are there; None = not known, it stays as it is. True
+        when something was written."""
+        wrote = _put_books(cfg.to_kobo, self.mount, state_dir, said, step) if cfg.to_kobo else False
+        if (found := wanted()) is not None:
+            name, ids = found
+            before = len(said)
+            wrote = _keep_collection(self.db, self.copy, name, _with_folder_books(ids, self.copy, cfg), state_dir, cfg, said) or wrote
+            _collection_step(step, name, said[before:])
+        wrote = _keep_folder_collection(self.db, self.copy, state_dir, cfg, said, step) or wrote
+        if wrote:
+            self._as_written()
+        return wrote
+
+    def _as_written(self) -> None:
+        """The Kobo as our own write left it: that write is not a reason to read
+        or upload it again. Unplugged right after the write, it is left
+        unsaid: the next plug-in reads it once more, and that is all."""
+        try:
+            seen = _seen(self.db, self.to)
+            with open(self.hash_file, "w") as fh:
+                fh.write(seen + "\n")
+        except OSError as ex:
+            log.info("the Kobo as written is not remembered: %s", ex)
+
+
+def _seen(db: str, to: str) -> str:
+    return fingerprint(db) + (f" {to}" if to else "")
+
+
+def _sync_here(computer: Computer, cfg: config.Config, mount: str | None, state_dir: str, client=None, step=lambda row: None) -> Outcome:
     """Local mode: the books are imported here and the engine runs here."""
     where = "in the app" if computer.in_app else "on the page"  # where a match is chosen and Hardcover connected
     db_path = os.path.join(state_dir, "state.db")
@@ -418,49 +507,30 @@ def _sync_here(
     said, wrote, imported = [], False, False
     device, earlier = "", None  # for the webhook: which Kobo was read, and its books just before
     books, live = [], False
-    hash_file = os.path.join(state_dir, "last-import.sha256")
     with tempfile.TemporaryDirectory(prefix="khs-") as tmp:
-        copy = db = None
+        kobo = None
         if not mount:
             step(Row(NOTE, "Kobo", "Not plugged in: only Hardcover is brought up to date"))
         else:
-            db = os.path.join(mount, KOBO_DB)
-            try:
-                seen = fingerprint(db)
-                copy = copy_database(db, tmp)
-            except OSError as ex:
-                log.error("cannot read the Kobo's database: %s", ex)
-                return Outcome(False, message=unreadable(computer, ex, by_hand), about="Kobo")
+            kobo = Kobo.read(mount, tmp, state_dir, IMPORTED)
             # Unchanged since the last import, and the state still has that import: a state.db that
             # was deleted, or made anew by the page or `token` since, has the Kobo read again whatever
             # it was last time. Skipped on an empty state, the collection would come off the Kobo.
             known = con.execute("select 1 from device where reader=? and device=?", (reader["name"], kobo_db.device(mount).name)).fetchone()
-            try:
-                with open(hash_file) as fh:
-                    unchanged = fh.read().strip() == seen and known is not None
-            except FileNotFoundError:
-                unchanged = False
-            _keep_covers(copy, mount, state_dir)
-            if unchanged:
+            if kobo.unchanged and known is not None:
                 log.info("unchanged since last import, import skipped")
                 step(Row(OK, "Kobo", f"{_model(mount)}: nothing new since the last sync"))
             else:
-                if filled := kobo_db.fill_isbns(copy, mount):
-                    log.info("ISBN read from the book's own file: %d", filled)
+                kobo.fill_isbns()
+                books_db = kobo_db.open_db(kobo.copy, allow_user_table=True)  # the copy never leaves this folder
                 try:
-                    kobo = kobo_db.open_db(copy, allow_user_table=True)  # the copy never leaves this folder
-                    try:
-                        on_kobo = kobo_db.read_books(kobo)
-                    finally:
-                        kobo.close()
-                except kobo_db.NotAKoboDatabase as ex:
-                    log.error("not a Kobo database: %s", ex)
-                    return Outcome(False, FAILED, damaged(computer), about="Kobo")
+                    on_kobo = kobo_db.read_books(books_db)
+                finally:
+                    books_db.close()
                 device = kobo_db.device(mount).name
                 earlier = export.before(con, reader["name"], device)
                 result = state.import_books(con, reader["name"], device, on_kobo, source="usb")
-                with open(hash_file, "w") as fh:
-                    fh.write(seen + "\n")
+                kobo.done()
                 log.info("imported: %s", result)
                 imported = True
                 n = int(result.get("changed", 0)) + int(result.get("tracked_added", 0))
@@ -514,21 +584,12 @@ def _sync_here(
                 said.append(f"Not connected to Hardcover yet: connect {where}.")
             step(Row(NOTE, "Hardcover", f"Not connected yet: connect {where}"))
 
-        name = (reader["kobo_collection"] or "").strip()
-        if mount and cfg.to_kobo:
-            wrote = _put_books(cfg.to_kobo, mount, state_dir, said, step)
-        if mount:
-            ids = [
-                b["content_id"]
-                for b in con.execute("select * from reader_book where reader=? order by last_read desc", (reader["name"],))
-                if state.syncs(b)
-            ]
-            before = len(said)
-            wrote = _keep_collection(db, copy, name, _with_folder_books(ids, copy, cfg), state_dir, cfg, said) or wrote
-            _collection_step(step, name, said[before:])
-            wrote = _keep_folder_collection(db, copy, state_dir, cfg, said, step) or wrote
-            if wrote:
-                _seen_after_writing(hash_file, db)
+        def wanted() -> tuple[str, list[str]]:
+            rows = con.execute("select * from reader_book where reader=? order by last_read desc", (reader["name"],))
+            return (reader["kobo_collection"] or "").strip(), [b["content_id"] for b in rows if state.syncs(b)]
+
+        if kobo:
+            wrote = kobo.write(cfg, state_dir, wanted, said, step)
     if cfg.export_to:
         _keep_export(con, reader["name"], cfg.export_to, said, step)
     if cfg.webhook_url and imported:  # only a sync that read something new from the Kobo
@@ -591,18 +652,6 @@ def finished_books(books: list[dict], state_dir: str) -> list[dict]:
         for b in books
         if b["went"] == "sent" and b["kind"] == "read"
     ]
-
-
-def _seen_after_writing(hash_file: str, db: str, to: str = "") -> None:
-    """The Kobo as our own write left it: that write is not a reason to read
-    or upload it again. Unplugged right after the write, it is left
-    unsaid: the next plug-in reads it once more, and that is all."""
-    try:
-        seen = fingerprint(db) + (f" {to}" if to else "")
-        with open(hash_file, "w") as fh:
-            fh.write(seen + "\n")
-    except OSError as ex:
-        log.info("the Kobo as written is not remembered: %s", ex)
 
 
 def _put_books(folder: str, mount: str, state_dir: str, said: list[str], step) -> bool:
@@ -685,80 +734,48 @@ def _post_webhook(computer: Computer, con, reader: str, device: str, earlier, ur
     step(Row(OK, "Webhook", f"Sent to {webhook.host(url)}"))
 
 
-def _sync_to_server(
-    computer: Computer, cfg: config.Config, mount: str, state_dir: str, opener, by_hand: bool = False, step=lambda row: None
-) -> Outcome:
-    db = os.path.join(mount, KOBO_DB)
+def _sync_to_server(computer: Computer, cfg: config.Config, mount: str, state_dir: str, opener, step=lambda row: None) -> Outcome:
     token = computer.secret(UPLOAD)
     if not token:
         log.error("no upload token in the secret store")
         how = "open Lastread and choose Set up" if computer.in_app else "run `lastread setup` again"
         return Outcome(False, message=f"No upload token on this computer; {how}.", about="Setup")
     server = remote.Server(cfg.server, token, opener)
-    hash_file = os.path.join(state_dir, "last-upload.sha256")
-    # The Kobo as it was last sent, and where to: another server or another token has not had it.
     to = hashlib.sha256(f"{server.url}\n{token}".encode()).hexdigest()
-    try:
-        seen = f"{fingerprint(db)} {to}"
-    except OSError as ex:
-        log.error("cannot read the Kobo's database: %s", ex)
-        return Outcome(False, message=unreadable(computer, ex, by_hand), about="Kobo")
-    try:
-        with open(hash_file) as fh:
-            unchanged = fh.read().strip() == seen
-    except FileNotFoundError:
-        unchanged = False
+
+    def wanted() -> tuple[str, list[str]] | None:
+        try:
+            name, ids = server.collection() or ("", [])  # no name set on the server: no collection wanted
+            return name, list(ids)
+        except remote.ServerError as ex:
+            log.warning("collection request failed: %s", ex)
+            step(Row(WARN, "Collection", f"Left as it is: {server.host} could not be asked which books belong in it"))
+            return None
 
     said = []
     with tempfile.TemporaryDirectory(prefix="khs-") as tmp:
-        try:
-            copy = copy_database(db, tmp)
-        except OSError as ex:
-            log.error("cannot copy the Kobo's database: %s", ex)
-            return Outcome(False, message=unreadable(computer, ex, by_hand), about="Kobo")
+        kobo = Kobo.read(mount, tmp, state_dir, UPLOADED, to)
         step(Row(OK, "Kobo", _model(mount)))
-        _keep_covers(copy, mount, state_dir)
-        if unchanged:
+        if kobo.unchanged:
             log.info("unchanged since last upload, upload skipped")
             step(Row(OK, "Upload", f"Nothing new for {server.host} since the last upload"))
         else:
-            if filled := kobo_db.fill_isbns(copy, mount):
-                log.info("ISBN read from the book's own file: %d", filled)
+            kobo.fill_isbns()
+            small = os.path.join(tmp, "upload.sqlite")
+            kobo_db.export_for_upload(kobo.copy, small)
+            with open(small, "rb") as fi, gzip.open(small + ".gz", "wb", compresslevel=9) as fo:
+                shutil.copyfileobj(fi, fo)
             try:
-                small = os.path.join(tmp, "upload.sqlite")
-                kobo_db.export_for_upload(copy, small)
-                with open(small, "rb") as fi, gzip.open(small + ".gz", "wb", compresslevel=9) as fo:
-                    shutil.copyfileobj(fi, fo)
                 result = server.upload(small + ".gz", kobo_db.device(mount).name)
-            except kobo_db.NotAKoboDatabase as ex:
-                log.error("not a Kobo database: %s", ex)
-                return Outcome(False, FAILED, damaged(computer), about="Kobo")
             except remote.ServerError as ex:
                 log.error("upload failed: %s", ex)
                 return Outcome(False, FAILED, str(ex), about="Upload")
-            with open(hash_file, "w") as fh:
-                fh.write(seen + "\n")
+            kobo.done()
             log.info("uploaded: %s", result)
             n = int(result.get("changed", 0)) + int(result.get("tracked_added", 0))
             said.append(f"{plural(n, 'book')} updated.")
             step(Row(OK, "Upload", f"Sent to {server.host}: {plural(n, 'book')} updated"))
 
-        wrote = _put_books(cfg.to_kobo, mount, state_dir, said, step) if cfg.to_kobo else False
-
-        # The collection on the Kobo: checked on every plug-in.
-        try:
-            wanted = server.collection() or ("", [])  # no name set on the server: no collection wanted
-        except remote.ServerError as ex:
-            log.warning("collection request failed: %s", ex)
-            wanted = None  # not known: leave the Kobo as it is
-            step(Row(WARN, "Collection", f"Left as it is: {server.host} could not be asked which books belong in it"))
-        if wanted is not None:
-            before = len(said)
-            ids = _with_folder_books(list(wanted[1]), copy, cfg)
-            wrote = _keep_collection(db, copy, wanted[0], ids, state_dir, cfg, said) or wrote
-            _collection_step(step, wanted[0], said[before:])
-        wrote = _keep_folder_collection(db, copy, state_dir, cfg, said, step) or wrote
-        if wrote:
-            _seen_after_writing(hash_file, db, to)
+        wrote = kobo.write(cfg, state_dir, wanted, said, step)
 
     return _finish(computer, cfg, mount, said, wrote)
