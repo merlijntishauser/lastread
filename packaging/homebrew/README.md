@@ -72,7 +72,7 @@ release writes.
 On a Mac, in a checkout:
 
 ```
-uv build --sdist
+packaging/wheel.sh --sdist
 uv run python packaging/homebrew/make_formula.py --sdist dist/lastread-*.tar.gz > /tmp/lastread.rb
 brew tap-new --no-git merlijntishauser/tap
 cp /tmp/lastread.rb "$(brew --repository merlijntishauser/tap)/Formula/"

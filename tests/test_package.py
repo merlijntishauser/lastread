@@ -88,11 +88,82 @@ def test_the_readme_pypi_shows_has_no_link_that_leads_nowhere():
     assert "](#the-collection-on-the-kobo)" in text  # a link within the page stays as it is
 
 
-def test_the_job_that_may_publish_to_pypi_runs_no_action_that_can_change_under_it():
-    """A tag or a branch of an action can be moved to other code; a commit
-    cannot. The job that signs the Mac app pins its actions the same way."""
-    workflow = (pathlib.Path(__file__).resolve().parents[1] / ".github" / "workflows" / "release.yml").read_text()
-    job = re.search(r"^  pypi:\n(.*?)(?=^  \w[\w-]*:\n|\Z)", workflow, re.M | re.S).group(1)
-    assert "id-token: write" in job
-    used = re.findall(r"uses: (\S+)", job)
-    assert len(used) == 2 and all(re.fullmatch(r"[\w.-]+/[\w.-]+@[0-9a-f]{40}", u) for u in used), used
+# ---------- how a release is made ----------
+PUBLISHING = ("release.yml", "package.yml", "image.yml", "macos-app.yml")  # what a tag starts (docs/releasing.md)
+
+
+def workflow(name):
+    import yaml
+
+    return yaml.safe_load((pathlib.Path(__file__).resolve().parents[1] / ".github" / "workflows" / name).read_text())
+
+
+def jobs():
+    return [(name, key, part) for name in PUBLISHING for key, part in workflow(name)["jobs"].items()]
+
+
+def commands(part):
+    return "\n".join(step.get("run", "") for step in part.get("steps", []))
+
+
+def actions(part):
+    return [step for step in part.get("steps", []) if "uses" in step]
+
+
+def may_publish(part):
+    return "environment" in part or "write" in (part.get("permissions") or {}).values()
+
+
+def test_a_release_runs_no_action_that_can_change_under_it():
+    """A tag or a branch of an action can be moved to other code; a commit cannot."""
+    used = [step["uses"] for _, _, part in jobs() for step in actions(part)]
+    assert len(used) > 10
+    assert [u for u in used if not re.fullmatch(r"[\w.-]+/[\w.-]+@[0-9a-f]{40}", u)] == []
+
+
+def test_what_may_publish_runs_none_of_the_packages():
+    """The right to upload, or the signing certificate, is never on a machine
+    where the tests, the build or the tool itself ran: those are other people's
+    code too. The image is built inside Docker, which is handed neither."""
+    publishing = [(name, key, part) for name, key, part in jobs() if may_publish(part) and "steps" in part]
+    assert {key for _, key, _ in publishing} == {"pypi", "github", "image", "macos-app", "sign", "upload"}
+    for name, key, part in publishing:
+        assert not re.search(r"\b(uvx?|pip|pytest|python3?|twine)\b", commands(part)), (name, key)
+        assert not any("setup-uv" in step["uses"] for step in actions(part)), (name, key)
+
+
+def test_the_files_published_are_the_files_that_were_built():
+    """A job beside the build could put another file in its place: what is
+    published is held to the sums the build gave."""
+    release, mac = workflow("release.yml")["jobs"], workflow("macos-app.yml")["jobs"]
+    assert "sha256sum" in commands(workflow("package.yml")["jobs"]["build"])
+    for part, sums in (
+        (release["pypi"], "${{ needs.package.outputs.sums }}"),
+        (release["github"], "${{ needs.package.outputs.sums }}"),
+        (mac["upload"], "${{ needs.sign.outputs.sum }}"),
+    ):
+        steps = part["steps"]
+        checked = [n for n, step in enumerate(steps) if step.get("env", {}).get("SUMS") == sums and "sha256sum" in step["run"]]
+        published = [n for n, step in enumerate(steps) if re.search(r"gh release|pypi-publish", step.get("run", "") + step.get("uses", ""))]
+        assert len(checked) == 1 and published and checked[0] < min(published)
+    assert set(release["pypi"]["needs"]) == {"tests", "package"}
+    assert set(mac["upload"]["needs"]) == {"sign", "try"}  # not before the signed app has answered
+
+
+def test_a_release_is_built_with_what_the_lock_pins():
+    root = pathlib.Path(__file__).resolve().parents[1]
+    script = (root / "packaging" / "wheel.sh").read_text()
+    assert "--only-group build" in script and "--require-hashes" in script
+    for name in (*PUBLISHING, "test.yml"):
+        for key, part in workflow(name)["jobs"].items():
+            assert not re.search(r"\buvx\b|\buv build\b|pip install", commands(part)), (name, key)
+    for _, key, part in jobs():  # the cache is filled by runs of the tests
+        for step in actions(part):
+            if "setup-uv" in step["uses"]:
+                assert step["with"]["enable-cache"] is False and re.fullmatch(r"\d+\.\d+\.\d+", step["with"]["version"]), key
+    image = (root / "Dockerfile").read_text()
+    assert "pip install --no-cache-dir ." not in image
+    assert "--require-hashes" in image and "packaging/wheel.sh" in image and "uv.lock" in image
+    assert re.search(r"astral-sh/uv:\d+\.\d+\.\d+@sha256:[0-9a-f]{64}", image)
+    allowed = (root / ".dockerignore").read_text().splitlines()
+    assert "!uv.lock" in allowed and "!packaging/wheel.sh" in allowed

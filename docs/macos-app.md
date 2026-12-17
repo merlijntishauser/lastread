@@ -453,8 +453,9 @@ check above never does.
   the widget with its entitlements, then the app. With a Developer ID it
   adds the hardened runtime and Apple's timestamp. An ad-hoc build gets no hardened runtime: under it, a library
   is only loaded when it has a team id, and an ad-hoc signature has none.
-  So the hardened runtime is first tried in the release's signing job,
-  which starts the tool once more after signing.
+  So the hardened runtime is first tried in the release, by the job after
+  the signing, which has no certificate: it starts the tool from the disk
+  image.
 - The widget only shows with a Developer ID. Signed ad hoc, macOS leaves
   it out of the widget gallery ("restricted or unknown extension") and
   refuses it the app group. To look at it, sign the preview with the

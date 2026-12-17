@@ -42,12 +42,7 @@ jobs:
 
   # What a release would upload, built and looked at on every push.
   package:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.2.0
-      - run: uv build
-      - run: uvx twine check --strict dist/*
+    uses: ./.github/workflows/package.yml
 
   # The container image a release publishes: built, started, and asked.
   image:
@@ -75,7 +70,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.2.0
       - run: command -v zstd || brew install zstd
-      - run: uv build --wheel --out-dir "$RUNNER_TEMP/dist"
+      - run: packaging/wheel.sh --wheel --out-dir "$RUNNER_TEMP/dist"
       - run: packaging/macos/build.sh "$RUNNER_TEMP"/dist/*.whl build/macos
       - name: The tool in it answers, and writes nothing into it
         run: |

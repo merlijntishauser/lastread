@@ -44,6 +44,10 @@ kobo-hardcover-sync = "lastread.cli:main"  # the name until 0.20: existing trigg
 [dependency-groups]
 dev = ["pytest", "httpx", "ruff"]
 browser = ["playwright==1.63.0"]
+# What makes a release, so that uv.lock pins it too: the build system below
+# (packaging/wheel.sh holds the build to it), and the check of what PyPI shows.
+build = ["hatchling", "hatch-fancy-pypi-readme"]
+release = ["twine"]
 
 [build-system]
 requires = ["hatchling", "hatch-fancy-pypi-readme"]

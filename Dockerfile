@@ -1,9 +1,22 @@
-FROM python:3.13-slim
+# Built with, and holding, what uv.lock pins: the packages the tests ran with,
+# by hash. Not what is newest on the day the image is made.
+FROM --platform=$BUILDPLATFORM ghcr.io/astral-sh/uv:0.12.5@sha256:e85be844203885286c60ffad8a858d48afb6c5a5c237ca0e67f12e74b8f174b1 AS uv
 
-WORKDIR /srv
-COPY pyproject.toml README.md LICENSE THIRD-PARTY-NOTICES.md ./
+FROM --platform=$BUILDPLATFORM python:3.13-slim AS build
+COPY --from=uv /uv /usr/local/bin/uv
+WORKDIR /src
+COPY pyproject.toml uv.lock README.md LICENSE THIRD-PARTY-NOTICES.md ./
+COPY packaging/wheel.sh packaging/
 COPY src/ src/
-RUN pip install --no-cache-dir .
+RUN packaging/wheel.sh --wheel --out-dir /dist \
+ && uv export --quiet --frozen --no-dev --no-emit-project --format requirements-txt >/dist/requirements.txt
+
+FROM python:3.13-slim
+WORKDIR /srv
+RUN --mount=type=bind,from=build,source=/dist,target=/dist \
+    pip install --no-cache-dir --no-deps --require-hashes --only-binary :all: -r /dist/requirements.txt \
+ && pip install --no-cache-dir --no-deps /dist/*.whl \
+ && pip check
 
 EXPOSE 3012
 USER 1000:1000

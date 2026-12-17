@@ -27,6 +27,26 @@ The `release` workflow then: checks that the tag and the package agree,
 runs the tests, builds the source package and the wheel, uploads them to
 PyPI (trusted publishing: no token is stored anywhere), and makes the
 GitHub release with this version's part of the changelog as its notes.
+The container image and the Mac app follow.
+
+What keeps a bad package of someone else out of a release
+(`tests/test_package.py` holds the workflows to it):
+
+- **Each step has a machine of its own.** The tests, the build
+  (`package.yml`), the check of it with `twine` and the upload do not
+  share one. A job that may publish, or has the certificate, runs none of
+  the packages.
+- **What is published is what was built.** The build gives the SHA-256 of
+  its files; the uploads refuse anything else, also one file more.
+- **Everything is pinned by hash.** `uv.lock` also pins the build system
+  and `twine` (the groups `build` and `release` in `pyproject.toml`).
+  `packaging/wheel.sh` builds with those, and the image installs what the
+  lock pins. Actions are pinned by commit, uv by version.
+
+Pins do not move by themselves. `uv lock --upgrade-group build
+--upgrade-group release` takes newer build tools; an action's commit and
+the version behind it are changed together, in the workflow. uv's version
+is in the workflows and, with its digest, in the `Dockerfile`.
 
 The README that PyPI shows is the repository's, with its pictures and
 links pointing at the tag on GitHub.
@@ -34,8 +54,9 @@ links pointing at the tag on GitHub.
 Once the GitHub release is there, `release.yml` starts the Mac app's
 own run (`macos-app.yml`, under Actions). Its signing job waits in the
 `macos-signing` environment until the maintainer approves it under the
-run's *Review deployments*. It then signs and notarises the app and adds
-`Lastread-<version>.dmg` to the release. Notarisation usually
+run's *Review deployments*. It then signs and notarises the app. A job
+after it starts the signed app's tool, and only when that answers does the
+last one add `Lastread-<version>.dmg` to the release. Notarisation usually
 takes a few minutes, sometimes an hour. If it fails, start `macos-app` by
 hand from the tag ("Use workflow from": the tag) with the tag as input:
 it replaces the disk image on the release.
@@ -69,7 +90,8 @@ it replaces the disk image on the release.
 - On pypi.org, under *Publishing*, add a pending trusted publisher:
   owner `merlijntishauser`, repository `lastread`, workflow
   `release.yml`, environment `pypi`.
-- In the repository's settings: an environment named `pypi`; private
+- In the repository's settings: an environment named `pypi`, with
+  *Deployment branches and tags* only tags matching `v*`; private
   vulnerability reporting switched on (SECURITY.md points at it).
 
 ## Once, before the first release with the Mac app

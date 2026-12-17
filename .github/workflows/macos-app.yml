@@ -4,12 +4,13 @@ name: macos-app
 # again, from the tag ("Use workflow from": the tag) with the same tag as
 # input.
 #
-# Two jobs, so that the signing certificate is never where outside code
-# runs. "build" installs the packages and builds the app, and has no
-# secrets. "sign" runs in the macos-signing environment, which needs the
+# Four jobs, so that neither the signing certificate nor the right to
+# publish is ever where outside code runs. "build" installs the packages
+# and builds the app, and has no secrets. "sign" runs in the macos-signing environment, which needs the
 # maintainer's approval for each run and only lets tags v* in: it runs
 # Apple's tools and this repository's scripts on what "build" made, with
-# the certificate in a keychain made for this run and deleted after it.
+# the certificate in a keychain made for this run and deleted after it. "try"
+# then runs the signed app, and "upload" puts it on the release.
 on:
   workflow_dispatch:
     inputs:
@@ -30,16 +31,20 @@ jobs:
     steps:
       - name: The tag is a version
         run: echo "$TAG" | grep -Eqx 'v[0-9]+\.[0-9]+\.[0-9]+'
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.tag }}
-      - uses: astral-sh/setup-uv@v10.2.0
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+        with:
+          version: "0.12.5"
+          enable-cache: false # it is filled by runs of the tests
       - run: command -v zstd || brew install zstd
-      - run: uv build --wheel --out-dir "$RUNNER_TEMP/dist"
+      - run: packaging/wheel.sh --wheel --out-dir "$RUNNER_TEMP/dist"
       - run: packaging/macos/build.sh "$RUNNER_TEMP"/dist/*.whl build/macos
       - name: Kept as an archive, so that links and permissions survive
         run: ditto -c -k --keepParent "build/macos/Lastread.app" app.zip
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: macos-app
           path: app.zip
@@ -49,15 +54,14 @@ jobs:
     needs: build
     runs-on: macos-15
     environment: macos-signing
-    permissions:
-      contents: write # the disk image goes on the release
+    outputs:
+      sum: ${{ steps.sum.outputs.sum }}
     steps:
-      # Pinned by commit here, where the certificate is: v7.0.1 and v8.0.2.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.tag }}
           persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: macos-app
       - name: A keychain for this run, with the certificate in it
@@ -116,17 +120,57 @@ jobs:
         run: |
           [ -z "${KEYCHAIN:-}" ] || security delete-keychain "$KEYCHAIN" || true
           rm -f "$RUNNER_TEMP/notary.p8" "$RUNNER_TEMP/certificate.p12"
-      # After the keychain is gone: the first run under the hardened runtime.
+      - id: sum
+        run: |
+          sum=$(shasum -a 256 "Lastread-${TAG#v}.dmg")
+          echo "$sum"
+          echo "sum=$sum" >>"$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: disk-image
+          path: Lastread-*.dmg
+          if-no-files-found: error
+          retention-days: 1
+
+  # The first run under the hardened runtime, from the disk image as it will be
+  # downloaded. Here the packages in the app run: no certificate, no right to publish.
+  try:
+    needs: sign
+    runs-on: macos-15
+    permissions: {}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: disk-image
       - name: Signed, the tool in it answers
         run: |
-          app="$PWD/build/macos/Lastread.app"
+          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/disk" "Lastread-${TAG#v}.dmg" >/dev/null
+          app="$RUNNER_TEMP/Lastread.app"
+          ditto "$RUNNER_TEMP/disk/Lastread.app" "$app"
+          hdiutil detach "$RUNNER_TEMP/disk" >/dev/null
+          codesign --display --verbose=2 "$app" 2>&1 | grep -E "^(Authority|TeamIdentifier|Runtime)"
           py="$app/Contents/Resources/python/bin/python3"
           "$py" -I -B -m lastread --version
           KHS_HOME="$RUNNER_TEMP/khs" KHS_APP="$app" "$py" -I -B -m lastread status
           "$py" -I -B -c "import cryptography.fernet as f; f.Fernet(f.Fernet.generate_key()).encrypt(b'x')"
           "$app/Contents/Resources/bin/kepubify" --version  # the bundled one runs under the hardened runtime
           "$py" -I -B -c "from lastread.engine import tokobo; p = tokobo.find_kepubify(); print(p); assert p.startswith('$app/')"
-          codesign --display --verbose=2 "$app" 2>&1 | grep -E "^(Authority|TeamIdentifier|Runtime)"
+
+  upload:
+    needs: [sign, try]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # the disk image goes on the release
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: disk-image
+      - name: The one that was signed
+        env:
+          SUMS: ${{ needs.sign.outputs.sum }}
+        run: |
+          test -n "$SUMS"
+          test "$(sha256sum "Lastread-${TAG#v}.dmg")" = "$SUMS" || { echo "::error::this is not the disk image that was signed"; exit 1; }
       - name: On the release
         run: gh release upload "$TAG" "Lastread-${TAG#v}.dmg" --clobber --repo "$GITHUB_REPOSITORY"
         env:

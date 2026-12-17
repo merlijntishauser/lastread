@@ -1,6 +1,8 @@
 # The image is built from these and nothing else (see the Dockerfile).
 *
 !pyproject.toml
+!uv.lock
+!packaging/wheel.sh
 !README.md
 !LICENSE
 !THIRD-PARTY-NOTICES.md

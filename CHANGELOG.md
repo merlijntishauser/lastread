@@ -27,6 +27,12 @@ minor version may change behaviour; the notes will say so.
   now gets a new one. The same happens when you go to a server from local
   mode: paste the new hash under Devices there.
 
+- **The container image holds exactly the packages the tests ran with.**
+  It took the newest there were on the day it was built for everything
+  Lastread's own packages need. Every release is now also built with
+  pinned tools, and no package of someone else runs where a release is
+  uploaded or signed.
+
 ### Fixed
 
 - **One damaged EPUB no longer stops every sync.** A book whose file is

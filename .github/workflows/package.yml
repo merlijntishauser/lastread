@@ -1,0 +1,59 @@
+name: package
+# The source package and the wheel, as a release uploads them: built here for
+# every push (test.yml) and for a release (release.yml), in the same way.
+#
+# They are built on a machine of their own, where neither the tests nor the
+# packages they need have run, with the build system uv.lock pins. "sums" says
+# what was built: whoever publishes it holds the files to that.
+on:
+  workflow_call:
+    outputs:
+      sums:
+        description: The SHA-256 of each file, as sha256sum writes them
+        value: ${{ jobs.build.outputs.sums }}
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      sums: ${{ steps.sums.outputs.sums }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+        with:
+          version: "0.12.5"
+          enable-cache: false # it is filled by runs of the tests
+      - run: packaging/wheel.sh
+      - id: sums
+        working-directory: dist
+        run: |
+          sums=$(sha256sum -- *)
+          echo "$sums"
+          { echo "sums<<END"; echo "$sums"; echo END; } >>"$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist
+          path: dist/
+
+  # What PyPI would say of it, asked apart from the build: twine and all it needs stay away from it.
+  look:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+        with:
+          version: "0.12.5"
+          enable-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist/
+      - run: uv run --locked --only-group release twine check --strict dist/*

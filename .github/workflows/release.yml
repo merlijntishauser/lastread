@@ -5,6 +5,10 @@ name: release
 # Nothing secret is stored here:
 # PyPI trusts this workflow in this repository (trusted publishing), and
 # the upload happens in the "pypi" environment.
+#
+# Whatever may publish runs none of the packages this tool or its tests need,
+# takes only the files "package" built, and pins its actions by commit: a tag
+# of an action can be moved, a commit cannot (tests/test_package.py).
 on:
   push:
     tags: ["v*"]
@@ -13,11 +17,16 @@ permissions:
   contents: read
 
 jobs:
-  build:
+  tests:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.2.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+        with:
+          version: "0.12.5"
+          enable-cache: false
       - name: The tag and the package agree on the version
         run: |
           version=$(uv run --no-project python -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")
@@ -25,38 +34,52 @@ jobs:
           grep -q "^## $version - [0-9]" CHANGELOG.md || { echo "CHANGELOG.md has no dated entry for $version"; exit 1; }
       - run: uv sync --locked --python 3.13
       - run: uv run pytest -q tests
-      - run: uv build
-      - run: uvx twine check --strict dist/*
-      - uses: actions/upload-artifact@v7
-        with:
-          name: dist
-          path: dist/
 
+  # Built on a machine of its own, where the tests and what they need never ran.
+  package:
+    uses: ./.github/workflows/package.yml
+
+  # From here on: the right to publish, and none of the packages.
   pypi:
-    needs: build
+    needs: [tests, package]
     runs-on: ubuntu-latest
     environment: pypi
     permissions:
       id-token: write
     steps:
-      # Pinned by commit here, where the right to publish is: v8.0.2 and v1.14.3.
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: dist
           path: dist/
-      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086
+      - name: What was built, and nothing else
+        working-directory: dist
+        env:
+          SUMS: ${{ needs.package.outputs.sums }}
+        run: |
+          test -n "$SUMS"
+          test "$(sha256sum -- *)" = "$SUMS" || { echo "::error::these are not the files the build made"; sha256sum -- *; exit 1; }
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
 
   github:
-    needs: pypi
+    needs: [package, pypi]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: dist
           path: dist/
+      - name: What was built, and nothing else
+        working-directory: dist
+        env:
+          SUMS: ${{ needs.package.outputs.sums }}
+        run: |
+          test -n "$SUMS"
+          test "$(sha256sum -- *)" = "$SUMS" || { echo "::error::these are not the files the build made"; sha256sum -- *; exit 1; }
       - name: The notes are this version's part of the changelog
         run: |
           version=${GITHUB_REF_NAME#v}
