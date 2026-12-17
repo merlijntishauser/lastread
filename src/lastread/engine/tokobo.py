@@ -80,9 +80,9 @@ def books_in(folder: str) -> list[str]:
     """The EPUBs in the folder and the folders in it, sorted; hidden ones
     left out (P1, P2)."""
     found = []
-    for here, dirs, files in os.walk(folder):
+    for here, dirs, names in os.walk(folder):
         dirs[:] = sorted(d for d in dirs if not d.startswith("."))
-        found += [os.path.join(here, f) for f in sorted(files) if f.lower().endswith(".epub") and not f.startswith(".")]
+        found += [os.path.join(here, f) for f in sorted(names) if f.lower().endswith(".epub") and not f.startswith(".")]
     return found
 
 
@@ -298,46 +298,29 @@ def _put_each(r: Result, todo, there, mount: str, target: str, tmp: str, done: d
                 done[sha] = {"name": name, "at": _now(), "refused": why}
                 _keep(state_dir, remembered)
             continue
-        if shutil.disk_usage(mount).free < size + SPARE:
+        if _full(mount, size):
             r.left, r.why_left = len(todo) - n, "full"
             break
         if _changed(remembered, path):  # still being written: it waits for a plug-in when it has settled
             log.info("a book changed since it was read, left for the next sync")
             continue
-        source, as_name = path, fat_name(name)
-        if not name.lower().endswith(KEPUB):
-            converted = _kepub(r.kepubify, path, tmp) if r.kepubify else ""
-            if converted:
-                source, as_name = converted, fat_name(os.path.basename(converted))
-            else:
-                r.as_epub.append(name)
-                if r.kepubify:
-                    r.unconverted.append(name)
         try:
-            landed = _copy(source, target, as_name, sha)
+            landed = _send(r, path, sha, mount, target, tmp)
         except Unread as ex:
             # The file on this computer, not the Kobo: it waits until it can be read, and the rest still go.
             log.warning("a book could not be read, left for the next sync: %s", ex)
             if os.path.exists(path):  # one taken out of the folder meanwhile is nothing to tell
                 r.unread.append((name, str(ex)))
             continue
-        except OSError as ex:
-            if not os.path.isdir(mount) or ex.errno in GONE:
-                r.left, r.why_left = len(todo) - n, "unplugged"
-                break
-            why = ex.strerror or str(ex)
-            if ex.errno in WHOLE_KOBO:
-                r.left, r.why_left = len(todo) - n, why
-                break
-            # This book's own trouble, such as a name too long for the Kobo: said once, the rest still go.
-            log.warning("a book was not put on the Kobo: %s", why)
-            r.refused.append((name, f"the Kobo would not take it ({why})"))
-            done[sha] = {"name": name, "at": _now(), "refused": why}
+        except KoboStops as ex:
+            r.left, r.why_left = len(todo) - n, str(ex)
+            break
+        except KoboRefuses as ex:  # said once, the rest still go
+            log.warning("a book was not put on the Kobo: %s", ex)
+            r.refused.append((name, f"the Kobo would not take it ({ex})"))
+            done[sha] = {"name": name, "at": _now(), "refused": str(ex)}
             _keep(state_dir, remembered)
             continue
-        finally:
-            if source != path:
-                os.unlink(source)
         if _changed(remembered, path):  # written to during the copy: what landed may be neither version
             log.info("a book changed while it was copied, taken off and left for the next sync")
             with contextlib.suppress(OSError):
@@ -346,6 +329,47 @@ def _put_each(r: Result, todo, there, mount: str, target: str, tmp: str, done: d
         r.put.append(landed)
         done[sha] = {"name": landed, "at": _now()}
         _keep(state_dir, remembered)
+
+
+class KoboStops(Exception):
+    """The Kobo takes nothing more now; str() is Result.why_left: "unplugged", or what it said."""
+
+
+class KoboRefuses(Exception):
+    """The Kobo would not take this one book, for a name too long or the like; str() says why."""
+
+
+def _full(mount: str, size: int) -> bool:
+    """Whether a book of this size would leave the Kobo without room to spare."""
+    return shutil.disk_usage(mount).free < size + SPARE
+
+
+def _send(r: Result, path: str, sha: str, mount: str, target: str, tmp: str) -> str:
+    """One file into target, an EPUB as kepub when kepubify can (P7; tmp is
+    where it converts): the name it got there. KoboStops or KoboRefuses when
+    the Kobo does not take it, Unread when it is the file here that fails."""
+    name = os.path.basename(path)
+    source, as_name = path, fat_name(name)
+    if name.lower().endswith(".epub") and not name.lower().endswith(KEPUB):
+        converted = _kepub(r.kepubify, path, tmp) if r.kepubify else ""
+        if converted:
+            source, as_name = converted, fat_name(os.path.basename(converted))
+        else:
+            r.as_epub.append(name)
+            if r.kepubify:
+                r.unconverted.append(name)
+    try:
+        if not os.path.isdir(target):
+            os.mkdir(target)  # not its parents: a Kobo that is gone is not made anew on this computer
+        return _copy(source, target, as_name, sha)
+    except OSError as ex:
+        if not os.path.isdir(mount) or ex.errno in GONE:
+            raise KoboStops("unplugged") from ex
+        why = ex.strerror or str(ex)
+        raise (KoboStops if ex.errno in WHOLE_KOBO else KoboRefuses)(why) from ex
+    finally:
+        if source != path:
+            os.unlink(source)
 
 
 BY_HAND = (".epub", ".pdf")  # what put_files takes: a PDF goes as it is, the Kobo reads it
@@ -389,35 +413,18 @@ def put_files(paths: list[str], mount: str, kepubify: str | None = None) -> Resu
             except Unread as ex:
                 r.unread.append((name, str(ex)))
                 continue
-            if shutil.disk_usage(mount).free < size + SPARE:
+            if _full(mount, size):
                 r.left, r.why_left = len(paths) - n, "full"
                 break
-            source, as_name = path, fat_name(name)
-            if kind == ".epub" and not name.lower().endswith(KEPUB):
-                converted = _kepub(r.kepubify, path, tmp) if r.kepubify else ""
-                if converted:
-                    source, as_name = converted, fat_name(os.path.basename(converted))
-                else:
-                    r.as_epub.append(name)
-                    if r.kepubify:
-                        r.unconverted.append(name)
             try:
-                os.makedirs(target, exist_ok=True)
-                r.put.append(_copy(source, target, as_name, sha))
+                r.put.append(_send(r, path, sha, mount, target, tmp))
             except Unread as ex:
                 r.unread.append((name, str(ex)))
-            except OSError as ex:
-                if not os.path.isdir(mount) or ex.errno in GONE:
-                    r.left, r.why_left = len(paths) - n, "unplugged"
-                    break
-                why = ex.strerror or str(ex)
-                if ex.errno in WHOLE_KOBO:
-                    r.left, r.why_left = len(paths) - n, why
-                    break
-                r.refused.append((name, f"the Kobo would not take it ({why})"))
-            finally:
-                if source != path:
-                    os.unlink(source)
+            except KoboStops as ex:
+                r.left, r.why_left = len(paths) - n, str(ex)
+                break
+            except KoboRefuses as ex:
+                r.refused.append((name, f"the Kobo would not take it ({ex})"))
     return r
 
 
@@ -520,9 +527,9 @@ def _on_the_kobo(mount: str) -> dict[tuple[str, int], list[str]]:
     """The books already on the Kobo, by (name, size): where to look for one
     put there by hand. Hidden folders (.kobo and the like) are not books."""
     found: dict[tuple[str, int], list[str]] = {}
-    for here, dirs, files in os.walk(mount):
+    for here, dirs, names in os.walk(mount):
         dirs[:] = [d for d in dirs if not d.startswith(".")]
-        for f in files:
+        for f in names:
             if f.lower().endswith(".epub") and not f.startswith("."):
                 p = os.path.join(here, f)
                 try:

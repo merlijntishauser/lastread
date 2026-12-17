@@ -110,6 +110,58 @@ def test_a_kobo_without_room_gets_nothing_half_by_hand(guest, home, monkeypatch)
     assert (r.put, r.left, r.why_left) == ([], 2, "full") and on_kobo(home) == []
 
 
+@pytest.mark.parametrize("way", ["by hand", "folder"])
+@pytest.mark.parametrize(
+    ("trouble", "put", "refused", "unread", "left"),
+    [
+        (OSError(errno.ENOSPC, "No space left on device"), [], [], [], (2, "No space left on device")),
+        (OSError(errno.EROFS, "Read-only file system"), [], [], [], (2, "Read-only file system")),
+        (OSError(errno.EIO, "Input/output error"), [], [], [], (2, "unplugged")),
+        (OSError(36, "File name too long"), ["Two.kepub.epub"], ["the Kobo would not take it (File name too long)"], [], (0, "")),
+        (tokobo.Unread("Permission denied"), ["Two.kepub.epub"], [], ["Permission denied"], (0, "")),
+    ],
+)
+def test_a_copy_that_goes_wrong_ends_the_same_by_hand_and_from_the_folder(tmp_path, monkeypatch, way, trouble, put, refused, unread, left):
+    """Trouble with the whole Kobo stops, with one book it goes on to the next."""
+    books, kobo, state = tmp_path / "Books", tmp_path / "Kobo", str(tmp_path / "state")
+    books.mkdir()
+    kobo.mkdir()
+    paths = [a_book(books / "One.epub", "One"), a_book(books / "Two.epub", "Two")]
+    kepubify = str(a_kepubify(tmp_path, monkeypatch))
+    real, converted = tokobo._copy, []
+
+    def copy(path, target, name, sha):
+        converted.append(path)
+        if name.startswith("One"):
+            raise trouble
+        return real(path, target, name, sha)
+
+    def send():
+        return (
+            tokobo.put_files(paths, str(kobo), kepubify)
+            if way == "by hand"
+            else tokobo.put(str(books), str(kobo), "kobo1", state, kepubify)
+        )
+
+    monkeypatch.setattr(tokobo, "_copy", copy)
+    r = send()
+    assert (r.put, [why for _, why in r.refused], [why for _, why in r.unread]) == (put, refused, unread)
+    assert (r.left, r.why_left) == left
+    assert converted and not any(os.path.exists(p) for p in converted)  # the converted copies are gone, whatever happened
+    assert all(os.path.exists(p) for p in paths)
+    if way == "folder":  # tried again at the next plug-in, but for a book the Kobo refused itself
+        monkeypatch.setattr(tokobo, "_copy", real)
+        assert len(send().put) == 2 - len(put) - len(refused)
+
+
+def test_a_file_in_the_place_of_the_folder_is_not_taken_for_an_unplugged_kobo(tmp_path, no_kepubify):  # noqa: F811
+    kobo = tmp_path / "Kobo"
+    kobo.mkdir()
+    (kobo / tokobo.FOLDER).write_text("not a folder")
+    r = tokobo.put_files([a_book(tmp_path / "One.epub", "One")], str(kobo))
+    assert r.refused == [("One.epub", "the Kobo would not take it (File exists)")] and (r.put, r.left) == ([], 0)
+
+
 def test_only_a_book_in_the_kobos_lastread_folder_can_be_taken_off(guest, home, capsys):
     mac, _, db, _ = guest
     cli.main(["put", a_pdf(home / "Notes.pdf"), a_book(home / "One.epub", "One")], computer=mac)
