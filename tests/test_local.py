@@ -517,6 +517,10 @@ def test_only_from_this_computer_to_its_own_address_and_from_its_own_pages(local
             "/settings/profile", data={"display_name": "Mallory"}, headers={"Origin": origin} if origin else {}, follow_redirects=False
         )
         assert r.status_code == 403, origin
+    for route in web.app.routes:  # and that goes for everything that changes something
+        for method in getattr(route, "methods", set()) - {"GET", "HEAD", "OPTIONS"}:
+            r = inside.request(method, route.path, headers={"Origin": "https://evil.example"}, follow_redirects=False)
+            assert r.text in ("cross-origin form refused", "Not there in local mode."), (method, route.path)
     assert inside.post("/settings/profile", data={"display_name": "Sam"}, headers=ORIGIN, follow_redirects=False).status_code == 303
     assert "Sam" in inside.get("/settings").text and "Mallory" not in inside.get("/settings").text
 

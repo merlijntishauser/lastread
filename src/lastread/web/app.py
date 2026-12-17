@@ -129,7 +129,11 @@ def live_for(reader: str) -> bool:
     return bool(row and row["hardcover_live"])
 
 
-def check_origin(request: Request):
+def from_elsewhere(request: Request) -> Response | None:
+    """The refusal of a change another site had the browser send, else None.
+    Asked once, in front of every route (only_through_the_proxy)."""
+    if request.method in ("GET", "HEAD"):
+        return None
     origin = request.headers.get("origin") or request.headers.get("referer") or ""
     if origin and urlparse(origin).hostname not in (PUBLIC_HOST, "localhost", "127.0.0.1"):
         return PlainTextResponse("cross-origin form refused", status_code=403)
@@ -157,10 +161,7 @@ def reader_for(request: Request) -> str | None:
 
 
 def guard(request: Request, admin: bool = False):
-    """(con, me, None) for a signed-in reader on a same-origin request,
-    else (None, None, the refusal)."""
-    if request.method != "GET" and (bad := check_origin(request)):
-        return None, None, bad
+    """(con, me, None) for a signed-in reader, else (None, None, the refusal)."""
     con = db()
     me = me_for(request, con)
     if me is None:
@@ -176,7 +177,8 @@ SYNC_INTERVAL = int(env("INTERVAL", "3600"))
 # changes a reader's things is only answered to the proxy (server/proxy.py).
 # Open to anyone who can reach the port: the health check, the page's own
 # files, and the paths that carry a token of their own (a device's, or a
-# reader's stats token).
+# reader's stats token). No browser sends such a token along by itself, so
+# these are also not asked where a change comes from (from_elsewhere).
 TRUSTED_PROXIES = proxy.parse(env("TRUSTED_PROXIES", ""))
 OPEN_PATHS = ("/healthz", "/upload", "/collection")
 OPEN_PREFIXES = ("/static/", "/api/stats/", "/api/app/")
@@ -228,7 +230,7 @@ async def only_through_the_proxy(request: Request, call_next):
         return await call_next(request)
     if not proxy.trusted(request.client.host if request.client else None, TRUSTED_PROXIES):
         return PlainTextResponse(T["not_through_proxy"], status_code=403)
-    return await call_next(request)
+    return from_elsewhere(request) or await call_next(request)
 
 
 app.add_middleware(headers.Headers)  # the last one added is the outermost
@@ -1046,10 +1048,6 @@ def set_mode(
     f: str = Form("all"),
     n: str = Form(""),
 ):
-    # Same-origin check: a form posted from another site carries its own Origin.
-    origin = request.headers.get("origin") or request.headers.get("referer") or ""
-    if origin and urlparse(origin).hostname not in (PUBLIC_HOST, "localhost", "127.0.0.1"):
-        return PlainTextResponse("cross-origin form refused", status_code=403)
     con = db()
     me = me_for(request, con)
     if me is None:
@@ -1082,9 +1080,6 @@ def set_mode(
 
 @app.post("/state")
 def set_state(request: Request, id: str = Form(...), state_: str = Form(..., alias="state"), date: str = Form(""), back: str = Form("")):
-    origin = request.headers.get("origin") or request.headers.get("referer") or ""
-    if origin and urlparse(origin).hostname not in (PUBLIC_HOST, "localhost", "127.0.0.1"):
-        return PlainTextResponse("cross-origin form refused", status_code=403)
     reader = reader_for(request)
     if reader is None:
         return PlainTextResponse(T["unknown_user"], status_code=403)
@@ -1396,8 +1391,6 @@ def details(request: Request, content_id: str, back: str = ""):
 
 @app.post("/sync")
 def sync_now(request: Request, back: str = Form("")):
-    if bad := check_origin(request):
-        return bad
     reader = reader_for(request)
     if reader is None:
         return PlainTextResponse(T["unknown_user"], status_code=403)
@@ -1436,8 +1429,6 @@ def sync_status(request: Request):
 
 @app.post("/pick")
 def pick(request: Request, id: str = Form(...), choice: str = Form(...), back: str = Form("")):
-    if bad := check_origin(request):
-        return bad
     reader = reader_for(request)
     if reader is None:
         return PlainTextResponse(T["unknown_user"], status_code=403)
@@ -1449,8 +1440,6 @@ def pick(request: Request, id: str = Form(...), choice: str = Form(...), back: s
 
 @app.post("/research")
 def research(request: Request, id: str = Form(...), q: str = Form(""), back: str = Form("")):
-    if bad := check_origin(request):
-        return bad
     reader = reader_for(request)
     if reader is None:
         return PlainTextResponse(T["unknown_user"], status_code=403)
@@ -1488,8 +1477,6 @@ def remove(request: Request, id: str = Form(...), back: str = Form(""), confirme
 # ---------- sign-up, settings, admin ----------
 @app.post("/signup")
 def signup(request: Request):
-    if bad := check_origin(request):
-        return bad
     try:
         accounts.sign_up(
             db(),

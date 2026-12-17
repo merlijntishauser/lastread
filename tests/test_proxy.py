@@ -87,6 +87,35 @@ def test_a_forged_login_from_anywhere_but_the_proxy_gets_403_on_every_route(tmp_
     assert outside.get("/").status_code == 403  # also without a forged header
 
 
+def test_a_change_sent_by_another_site_is_refused_on_every_route(tmp_path, monkeypatch):
+    """Another site can have the browser of someone who is signed in send a form
+    here. No route has to think of that itself: also not one made later."""
+    c = client(tmp_path, monkeypatch)
+    import lastread.web.app as web
+
+    @web.app.post("/a-form-of-later")
+    def a_form_of_later():
+        return "done"
+
+    with_a_key = set()
+    for route in web.app.routes:
+        if not isinstance(route, APIRoute):
+            continue
+        for method in route.methods - {"GET", "HEAD", "OPTIONS"}:
+            for sent in ({"Origin": "https://evil.example"}, {"Origin": "null"}, {"Referer": "https://evil.example/kobo.example.org"}):
+                r = c.request(method, route.path, headers={"Remote-User": "robin", **sent}, follow_redirects=False)
+                if r.status_code == 401:
+                    with_a_key.add((method, route.path))
+                else:
+                    assert (r.status_code, r.text) == (403, "cross-origin form refused"), (method, route.path, sent)
+    # These want a token that no browser sends along by itself, and come from a program, without an Origin.
+    assert with_a_key == {("PUT", "/upload"), ("POST", "/api/app/book"), ("POST", "/api/app/books/sync"), ("POST", "/api/app/live")}
+    # From the page itself it is done, and a link from another site still opens the page.
+    h = {"Remote-User": "robin"}
+    assert c.post("/a-form-of-later", headers=h | {"Origin": "https://kobo.example.org"}).json() == "done"
+    assert c.get("/", headers=h | {"Referer": "https://evil.example/"}).status_code == 200
+
+
 def test_what_anyone_may_reach_gives_nothing_away(tmp_path, monkeypatch):
     client(tmp_path, monkeypatch)
     import lastread.web.app as web

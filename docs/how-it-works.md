@@ -172,7 +172,8 @@ What a Kobo does with it (seen on software 6.0):
   with no reader parameter to tamper with; the admin page shows counts and
   states, never a book or a token; the last admin cannot step down or be
   removed; removing a reader deletes what the tool holds, never their
-  Hardcover shelf; every form checks where it came from.
+  Hardcover shelf; a change that another site had the browser send is
+  refused before it reaches any form.
 - **The stats endpoint** (`/api/stats/<reader>`: minutes read, the current
   book, books finished this year) is outside the sign-in, for a dashboard.
   It needs a token of its own, per reader, and can change nothing.

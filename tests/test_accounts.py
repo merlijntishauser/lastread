@@ -455,16 +455,20 @@ def test_removing_a_reader_deletes_their_data_only(tmp_path, monkeypatch):
     )
     assert os.path.isdir(tmp_path / "snapshots" / "anna")
     state.bind_account(st, "anna", {"id": 7, "username": "old"})  # her shelf on Hardcover
-    st.execute("insert into tip_aside values ('anna', 'mine', '2099-01-01')")
+    # Every table that holds something per reader has something of hers: a new one is held to this too.
+    tables = [t for (t,) in st.execute("select name from sqlite_master where type='table'")]
+    columns = {t: st.execute(f"pragma table_info({t})").fetchall() for t in tables}
+    per_reader = [t for t in tables if "reader" in [c["name"] for c in columns[t]]]
+    assert {"book", "device", "device_token", "import", "hardcover_account", "tip_aside"} <= set(per_reader)
+    for table in per_reader:
+        if not st.execute(f"select 1 from {table} where reader='anna'").fetchone():
+            needed = {c["name"]: "0" for c in columns[table] if c["notnull"] and c["dflt_value"] is None} | {"reader": "anna"}
+            st.execute(f"insert into {table} ({', '.join(needed)}) values ({', '.join('?' * len(needed))})", tuple(needed.values()))
     st.commit()
     r = c.post("/admin/remove", data={"name": "anna", "confirmed": "1"}, headers=ROBIN, follow_redirects=False)
     assert r.status_code == 303
     con = sqlite3.connect(tmp_path / "state.db")
     assert con.execute("select count(*) from reader where name='anna'").fetchone()[0] == 0
-    # Every table that holds something per reader: a new one is held to this too.
-    tables = [t for (t,) in con.execute("select name from sqlite_master where type='table'")]
-    per_reader = [t for t in tables if "reader" in [c[1] for c in con.execute(f"pragma table_info({t})")]]
-    assert {"book", "device", "device_token", "import", "hardcover_account", "tip_aside"} <= set(per_reader)
     for table in per_reader:
         assert con.execute(f"select count(*) from {table} where reader='anna'").fetchone()[0] == 0, table
     assert state.hardcover_account(st, "anna") is None  # signing up again under her name starts on no one's shelf
