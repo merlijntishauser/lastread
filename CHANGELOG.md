@@ -26,7 +26,6 @@ minor version may change behaviour; the notes will say so.
   it the token of the one before, also when the address was mistyped. It
   now gets a new one. The same happens when you go to a server from local
   mode: paste the new hash under Devices there.
-
 - **The container image holds exactly the packages the tests ran with.**
   It took the newest there were on the day it was built for everything
   Lastread's own packages need. Every release is now also built with
@@ -84,6 +83,9 @@ minor version may change behaviour; the notes will say so.
 
 None of these was open by itself; each is a second lock that was missing.
 
+- **Newer packages**, cryptography 51 and FastAPI 0.167 among them, and in
+  the Mac app Python 3.13.18 with OpenSSL 3.5.10. Updates are proposed and
+  tested every week from now on.
 - **The page tells the browser what it may do**: no script but the page's
   own, and no other site may show the page in a frame. If you had the page
   in a frame of a dashboard, link to it instead.

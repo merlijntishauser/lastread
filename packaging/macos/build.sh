@@ -22,16 +22,16 @@ set -eu
 # The Python inside: python-build-standalone, pinned. The full build is only
 # fetched for the licence texts of the libraries Python is built with, which
 # the smaller install_only build leaves out.
-PYTHON=3.13.17
-PYTHON_BUILD=20261021
+PYTHON=3.13.18
+PYTHON_BUILD=20261208
 TRIPLE=${KHS_TRIPLE:-aarch64-apple-darwin}
 case $TRIPLE in
 aarch64-apple-darwin)
-	PYTHON_SHA256=8dc60610a82f1e73be7faf964383e02520f95f6e39592a5c37c3809f5a7b798e
-	FULL_SHA256=3ccb423f96990a6ac6a10e23052ba6c70144117559af097cd0c0305939dc015b
+	PYTHON_SHA256=84822e190b61355cb221ae0f376a29e386f0017e908876914c6bc0a15886b45a
+	FULL_SHA256=82a3e0477907b2c98f00e3e02c969e473632cacdcd67de16b68c3749167abc46
 	;;
 x86_64-unknown-linux-gnu) # only for KHS_PYTHON_ONLY
-	PYTHON_SHA256=f829adc9d888e76c8801b4799ed444188d35239fcae3a9808a99ec5cb0d8d92c
+	PYTHON_SHA256=7bbc44ee15a9fc40f164506682064d1014695a9cbec99e3c1cba7ae7e37a2f4b
 	FULL_SHA256=
 	;;
 *)
