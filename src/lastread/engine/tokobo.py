@@ -132,12 +132,13 @@ def _drm(path: str) -> str:
             if "META-INF/license.lcpl" in names:
                 return "it has Readium LCP DRM; open it with the app of the shop or library"
             if "META-INF/encryption.xml" in names:
-                with z.open("META-INF/encryption.xml") as fh:
-                    root = ET.fromstring(fh.read(1 << 20))
+                root = ET.fromstring(epub.read(z, "META-INF/encryption.xml"))
                 methods = {el.get("Algorithm", "") for el in root.iter() if el.tag.rsplit("}", 1)[-1] == "EncryptionMethod"}
                 if methods - FONTS:
                     return "it is encrypted (DRM)"
-    except (zipfile.BadZipFile, ET.ParseError) as ex:
+    except OSError:
+        raise  # the file here, not the book: drm() says so
+    except epub.UNREADABLE as ex:
         log.warning("an EPUB could not be read as one: %s: %s", type(ex).__name__, ex)
         return NOT_AN_EPUB
     return ""

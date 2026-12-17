@@ -7,6 +7,7 @@ it is used twice."""
 import dataclasses
 import fcntl
 import io
+import os
 import re
 import threading
 import time
@@ -423,6 +424,46 @@ def test_a_connection_that_is_replaced_is_ended_at_hardcover(tmp_path, monkeypat
     assert [f["token"] for f in hc.asked("revoke")] == ["hc_rt_1", "hc_rt_2"]
     accounts.set_token(db, "anna", "another-pasted-token", "anna_reads")  # a pasted token has nothing to end
     assert len(hc.asked("revoke")) == 2
+
+
+def while_it_renews(hc, monkeypatch, do):
+    """Run do() in another thread when Hardcover has renewed a connection and the new one is not kept yet."""
+    real, threads = hc.__call__, []
+
+    def post(url, fields, opener=None):
+        answer = real(url, fields, opener)
+        if fields.get("grant_type") == "refresh_token":
+            threads.append(threading.Thread(target=do))
+            threads[0].start()
+            threads[0].join(0.3)  # long enough to get in between, if it can
+        return answer
+
+    monkeypatch.setattr(oauth, "_post", post)
+    return threads
+
+
+def test_disconnecting_while_a_sync_renews_the_connection_ends_the_new_one(tmp_path, monkeypatch, hc):
+    c, db = connected(tmp_path, monkeypatch, hc)
+    accounts.set_token(db, "anna", connection(hc, left=3600), "anna_reads")
+    accounts.set_live(db, "anna", True)
+    threads = while_it_renews(hc, monkeypatch, lambda: accounts.clear_token(state.connect(str(tmp_path / "state.db")), "anna"))
+    accounts.token_for(db, "anna")
+    threads[0].join()
+    anna = db.execute("select hardcover_token_enc, hardcover_user, hardcover_live from reader where name = 'anna'").fetchone()
+    assert tuple(anna) == (None, None, 0)
+    assert [f["token"] for f in hc.asked("revoke")] == ["hc_rt_2"]  # the one that was alive
+
+
+def test_disconnecting_on_your_own_computer_while_a_sync_renews(home, monkeypatch, hc):
+    mac = FakeComputer(home / "Volumes")
+    mac.set_secret(HARDCOVER, connection(hc, left=3600))
+    monkeypatch.setattr(accounts, "token_store", page.KeptToken(mac))
+    os.makedirs(home / "state", exist_ok=True)
+    reader = accounts.local_reader(st(home))["name"]
+    threads = while_it_renews(hc, monkeypatch, lambda: accounts.clear_token(st(home), reader))
+    page.KeptToken(mac).usable()  # the sync's side: a program of its own
+    threads[0].join()
+    assert not mac.secret(HARDCOVER) and [f["token"] for f in hc.asked("revoke")] == ["hc_rt_2"]
 
 
 def test_the_check_renews_nothing(tmp_path, monkeypatch, hc):

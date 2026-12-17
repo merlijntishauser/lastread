@@ -400,24 +400,30 @@ def _token_hash(token: str) -> str:
 
 
 def _setup(a, computer) -> None:
-    from .computer import config
+    from .computer import address, config, remote
     from .computer.platform import UPLOAD
 
     if a.server and a.local:
         sys.exit("lastread: --server or --local, not both")
     cfg = config.load()
     server = "" if a.local else (a.server or cfg.server)
-    if server and not server.startswith(("https://", "http://")):
-        sys.exit("lastread: the server's address starts with https://")
+    if server and not address.safe(server):
+        sys.exit(f"lastread: {remote.ONLY_HTTPS[0].lower()}{remote.ONLY_HTTPS[1:]}")
+    # The upload token is for one server. Another one, or one chosen after local mode (which server
+    # the token was for is not kept then), gets a new token and never sees the one before.
+    kept = computer.secret(UPLOAD) if server else ""
+    fresh = a.new_token or not kept or not address.same_server(server, cfg.server)
+    token = secrets.token_hex(32) if fresh else kept
     known = False
     if a.check and server:
-        from .computer import remote
-
         try:
-            known = remote.Server(server, computer.secret(UPLOAD)).knows_me() and not a.new_token
+            known = remote.Server(server, token).knows_me()
         except remote.ServerError as ex:
             unlike = f" Is {server} the address of a lastread server?" if ex.status else ""
             sys.exit(f"lastread: {ex}{unlike} Nothing was changed.")
+    moved = bool(kept and cfg.server) and not address.same_server(server, cfg.server)
+    if server and fresh:  # before the address is kept: the token before is never there with the new address
+        computer.set_secret(UPLOAD, token)
     cfg.server = server.rstrip("/")
     config.save(cfg)
 
@@ -431,15 +437,13 @@ def _setup(a, computer) -> None:
     ]
     digest = ""
     if cfg.server:
-        token = computer.secret(UPLOAD)
-        if a.new_token or not token:
-            token = secrets.token_hex(32)
-            computer.set_secret(UPLOAD, token)
-            rows.append(Row(OK, "Token", "New upload token stored on this computer."))
+        if fresh:
+            why = ": the one before was for another server" if moved else ""
+            rows.append(Row(OK, "Token", f"New upload token stored on this computer{why}."))
         else:
             rows.append(Row(OK, "Token", "Keeping the existing upload token."))
         digest = _token_hash(token)
-        del token
+    del token, kept
 
     said: list[str] = []
     if a.no_trigger:
@@ -764,23 +768,6 @@ def _stdout_gone() -> None:
         pass
 
 
-def _last_sync() -> dict | None:
-    """The newest sync: from the history, or, before there was one, from
-    the last thing a sync said (last-message.txt: title, message, when)."""
-    from .computer import config, history
-
-    kept = history.syncs()
-    if kept:
-        return kept[0]
-    try:
-        with open(os.path.join(config.state_dir(), "last-message.txt")) as fh:
-            lines = [line.strip() for line in fh if line.strip()]
-        at = datetime.strptime(lines[-1], "%d %b %Y, %H:%M").astimezone().isoformat(timespec="seconds")
-    except (OSError, IndexError, ValueError):
-        return None
-    return {"at": at, "trigger": "", "ok": True, "title": lines[0], "message": " ".join(lines[1:-1])}
-
-
 def _book_counts() -> dict | None:
     """The books in counts (booklist.summary), before the first sync None."""
     from . import booklist
@@ -909,7 +896,7 @@ def _kobo(a, computer) -> None:
 
 
 def _status(a, computer) -> None:
-    from .computer import config, runner
+    from .computer import config, history, runner
     from .computer.platform import HARDCOVER, KOBO_DB, UPLOAD
     from .engine import collection
 
@@ -923,7 +910,7 @@ def _status(a, computer) -> None:
                 "folder": config.state_dir(),
                 "kobo": computer.find_kobo(),
                 "plugged": _plugged(computer),  # which Kobo it is, and whose: "" has the window ask (W2)
-                "last_sync": _last_sync(),
+                "last_sync": history.last(),
                 "syncing": runner.running(),
                 "books": _book_counts() if cfg.mode == "local" else None,  # in server mode they are on the server
             }
@@ -1006,11 +993,9 @@ def _status(a, computer) -> None:
             rows.append(Row(OK, "Kobo", f"{mount}{' (' + what + ')' if what else ''}, database version {version} ({tested})"))
         except (OSError, sqlite3.Error, TypeError) as ex:
             rows.append(Row(WARN, "Kobo", f"{mount}, but its database could not be read ({ex})", "`lastread doctor` says more."))
-    try:
-        with open(os.path.join(config.state_dir(), "last-message.txt")) as fh:
-            lines = [line.strip() for line in fh if line.strip()]
-        rows.append(Row(OK, "Last sync", f"{lines[-1]}: {lines[0]}: {' '.join(lines[1:-1])}"))
-    except (FileNotFoundError, IndexError):
+    if last := history.last():
+        rows.append(Row(OK if last["ok"] else WARN, "Last sync", f"{history.when(last)}: {history.said(last)}"))
+    else:
         rows.append(Row(NOTE, "Last sync", "Nothing synced yet"))
     term.Screen.of().rows(rows)
 
@@ -1058,8 +1043,7 @@ def _history(a, computer) -> None:
     rows = []
     for s in kept:
         when = datetime.fromisoformat(s["at"]).astimezone().strftime("%-d %b %H:%M")
-        said = f"{s['title']}: {s['message']}" if s["message"] else "Nothing new."
-        rows.append(Row(OK if s["ok"] else FAIL, when, f"{history.STARTED_BY.get(s['trigger'], s['trigger'])}. {said}"))
+        rows.append(Row(OK if s["ok"] else FAIL, when, f"{history.STARTED_BY.get(s['trigger'], s['trigger'])}. {history.said(s)}"))
     term.Screen.of().rows(rows)
 
 

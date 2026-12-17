@@ -101,6 +101,48 @@ def test_a_match_the_reader_chose_is_kept(tmp_path):
     assert [c for c in fake.calls if c[0] == "insert_ub"][0][1]["book_id"] == 4242
 
 
+def test_a_match_chosen_while_a_sync_looks_books_up_is_kept(tmp_path):
+    st = setup(tmp_path, [READING])
+
+    class Slow(FakeHC):
+        def search(self, text, n=3):  # the reader chooses on the page, while Hardcover is asked about the same book
+            job.pick(state.connect(str(tmp_path / "state.db")), "alice", "rd", 4242, "Blindness (the other one)", 250)
+            return super().search(text, n)
+
+    found = run(tmp_path, Slow(search=BLIND), live=False)
+    r = row(st, "rd")
+    assert (r["hc_how"], r["hc_book_id"], r["hc_title"]) == ("manual", 4242, "Blindness (the other one)")
+    assert found["matched"] == 0  # the sync matched nothing: the reader did
+
+
+def test_a_book_chosen_while_editions_are_asked_for_does_not_get_the_other_books_edition(tmp_path):
+    st = setup(tmp_path, [READING])
+
+    class Slow(FakeHC):
+        def editions_for_books(self, book_ids, isbns, audio=False):
+            job.pick(state.connect(str(tmp_path / "state.db")), "alice", "rd", 4242, "Blindness (the other one)", 250)
+            return super().editions_for_books(book_ids, isbns, audio)
+
+    ebook = {"id": 8001, "book_id": 80, "isbn_13": "978000", "pages": 300, "reading_format_id": 4, "edition_format": "ebook"}
+    run(tmp_path, Slow(search=BLIND, catalog={80: [ebook]}), live=False)
+    r = row(st, "rd")
+    assert (r["hc_book_id"], r["hc_edition_id"], r["hc_pages"], r["hc_edition_checked"]) == (4242, None, 250, None)
+
+
+def test_books_matched_before_a_sync_was_cut_off_stay_matched(tmp_path):
+    st = setup(tmp_path, [READING, MINE])
+
+    class Drops(FakeHC):
+        def search(self, text, n=3):
+            if getattr(self, "asked", False):
+                raise hardcover.HardcoverError("Hardcover could not be reached", "unreachable")
+            self.asked = True
+            return super().search(text, n)
+
+    assert run(tmp_path, Drops(search={**BLIND, **MINE_HIT}), live=False)["status"] == "failed"
+    assert sorted((row(st, cid)["hc_book_id"] or 0) > 0 for cid in ("rd", "mine")) == [False, True]
+
+
 def test_an_unmatched_book_is_never_sent(tmp_path):
     st = setup(tmp_path, [READING])
     fake = FakeHC()  # Hardcover knows nothing like it

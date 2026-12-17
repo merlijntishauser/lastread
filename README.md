@@ -357,7 +357,10 @@ lastread setup --server https://kobo.example.org
 SHA-256. Paste that hash on the page, in Getting started above your books
 (or later under Settings, Advanced, Devices). The hash
 alone cannot upload anything. With `--check` it asks the server first,
-and changes nothing when the server does not answer.
+and changes nothing when the server does not answer. The address starts
+with `https://`; plain http is refused, except to this computer itself. An
+upload token is for one server: after a switch to another one, or back to
+a server from local mode, paste the new hash there.
 
 Settings of the server, as environment variables: `KHS_DATA`, `KHS_HOST`,
 `KHS_TRUSTED_PROXIES`, `KHS_SECRET_KEY`, `KHS_INTERVAL` (seconds between

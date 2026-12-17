@@ -9,6 +9,7 @@ import hashlib
 import importlib
 import os
 import plistlib
+import re
 import shutil
 import socket
 import sqlite3
@@ -360,6 +361,27 @@ def test_a_new_token_or_another_server_gets_the_kobo_although_it_has_not_changed
     other = config.Config(server=server.url.replace("127.0.0.1", "localhost"))  # another address
     assert runner.sync(mac, other).message == "0 books updated." and uploads(server) == 3
     assert "u" * 64 not in open(home / "state" / "last-upload.sha256").read()
+
+
+def test_a_last_sync_that_failed_is_not_shown_as_in_order(home, server, capsys):
+    plug_in(home)
+    mac = FakeComputer(home / "Volumes")
+    register(server, mac)
+    away = config.Config(server="http://127.0.0.1:9", set_up=True)  # nothing listens there
+    config.save(away)
+    last = lambda: next(c for c in doctor.computer_checks(mac, config.load()) if c.what == "Last sync")  # noqa: E731
+    assert not runner.sync(mac, away).ok
+    assert last().state == "warn" and "Kobo sync failed: Could not reach 127.0.0.1" in last().found and last().todo
+    cli.main(["status"], computer=mac)
+    assert re.search(r"warning Last sync [^:]+:\d\d: Kobo sync failed: Could not reach 127\.0\.0\.1", said(capsys))
+    # The next one that works is in order again, also when it had nothing to tell.
+    config.save(config.Config(server=server.url))
+    for told in ("Kobo synced: 9 books updated.", "Nothing new."):
+        assert runner.sync(mac, config.load()).ok
+        assert last().state == "ok" and last().found.endswith(told)
+        cli.main(["status"], computer=mac)
+        shown = said(capsys)
+        assert "ok Last sync" in shown and told in shown
 
 
 def test_eject_after_sync_when_asked(home, server):

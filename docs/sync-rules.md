@@ -186,8 +186,11 @@ their progress among yours, and on your Hardcover shelf.
   Tests: `tests/test_rules.py::test_an_unmatched_book_is_never_sent`,
   `tests/test_matching.py::test_a_waiting_book_gets_one_more_look_when_the_rules_have_changed`,
   `tests/test_matching.py::test_a_waiting_book_is_looked_up_again_after_a_week`
-- **M3** A match you chose is kept: not looked up again, not replaced.
-  Tests: `tests/test_rules.py::test_a_match_the_reader_chose_is_kept`
+- **M3** A match you chose is kept: not looked up again, not replaced,
+  also when you choose it while a sync is looking the book up.
+  Tests: `tests/test_rules.py::test_a_match_the_reader_chose_is_kept`,
+  `tests/test_rules.py::test_a_match_chosen_while_a_sync_looks_books_up_is_kept`,
+  `tests/test_rules.py::test_a_book_chosen_while_editions_are_asked_for_does_not_get_the_other_books_edition`
 - **M4** The edition: the one with the Kobo's ISBN if it is an ebook, else
   an ebook edition in the book's language, else any ebook edition, else
   the one with the Kobo's ISBN, else Hardcover's default.
@@ -227,8 +230,10 @@ their progress among yours, and on your Hardcover shelf.
   ones says nothing, never more than the book's
   package document is read, and the file is only read. A book that was
   waiting for you gets one more look when its ISBN turns up; a match you
-  chose stays (M3).
-  Tests: `tests/test_epub.py::test_an_epub_names_its_isbn_and_other_numbers_are_not_taken_for_one`,
+  chose stays (M3). A damaged file names nothing, and the sync goes on.
+  Tests: `tests/test_epub.py::test_a_damaged_epub_says_nothing_and_raises_nothing`,
+  `tests/test_tokobo.py::test_a_damaged_book_on_the_kobo_does_not_stop_the_sync`,
+  `tests/test_epub.py::test_an_epub_names_its_isbn_and_other_numbers_are_not_taken_for_one`,
   `tests/test_epub.py::test_the_isbn_in_the_file_name_when_the_book_names_none`,
   `tests/test_tokobo.py::test_the_folders_list_has_the_isbn_of_the_name_also_for_a_book_read_before`,
   `tests/test_epub.py::test_a_book_put_on_the_kobo_by_hand_gets_the_isbn_its_own_file_names`,
@@ -485,8 +490,10 @@ any other you put on it yourself (M10).
   `tests/test_tokobo.py::test_choosing_the_folder`
 - **P2** A book with DRM (Adobe, Readium LCP, or encrypted otherwise) is not
   copied: it would not open on the Kobo. You are told once, with what to
-  use instead. Nothing is decrypted. Hidden fonts are not DRM.
-  Tests: `tests/test_tokobo.py::test_only_epubs_and_a_book_with_drm_is_refused_and_said_once`
+  use instead. Nothing is decrypted. Hidden fonts are not DRM. A damaged
+  book is told once too, and the others still go.
+  Tests: `tests/test_tokobo.py::test_only_epubs_and_a_book_with_drm_is_refused_and_said_once`,
+  `tests/test_tokobo.py::test_a_damaged_book_is_refused_and_the_others_still_go`
 - **P3** A book goes on each Kobo once, known by its contents, not its
   name. Deleted on the Kobo, it stays deleted; taken out of the folder or
   renamed, it stays on the Kobo. One you already put on the Kobo by hand

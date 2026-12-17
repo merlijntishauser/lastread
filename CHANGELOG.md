@@ -17,9 +17,29 @@ minor version may change behaviour; the notes will say so.
   as *Set all* already had.
 - **Remove admin asks first.** It took a reader's admin rights at one
   click, your own included.
+- **A server over plain http is refused**, except on this computer itself:
+  the upload token and your reading would cross the network readable. A
+  computer set up with such an address sends nothing any more and says
+  so; give the server's https address with `lastread setup --server`.
+  That makes a new upload token, so paste the new hash under Devices.
+- **An upload token is for one server.** Switching to another server sent
+  it the token of the one before, also when the address was mistyped. It
+  now gets a new one. The same happens when you go to a server from local
+  mode: paste the new hash under Devices there.
 
 ### Fixed
 
+- **One damaged EPUB no longer stops every sync.** A book whose file is
+  broken inside, on the Kobo or in the folder for the Kobo, ended each
+  sync in "Something went wrong that this tool did not expect". Such a
+  book is now refused by name, and everything else goes on.
+- **A match you choose while a sync is looking books up stays.** The sync
+  put its own result over it. It also keeps each match as it is found,
+  so a first sync that is cut off does not start over.
+- **`status` and `doctor` show a last sync that failed as a warning**, not
+  as in order.
+- **Disconnect from Hardcover also holds while a sync is renewing the
+  connection.** The renewed connection was kept after it.
 - **Mac app: plugging the Kobo in again starts a sync, also after its
   window was opened during the last one.** A window opened while a sync
   the Kobo started was still running (by a click on its notification, or

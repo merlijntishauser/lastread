@@ -10,7 +10,11 @@ import urllib.request
 from urllib.parse import urlparse
 
 from .. import __version__
+from . import address
 
+ONLY_HTTPS = (
+    "The server's address starts with https://: over plain http the upload token and your reading would cross the network readable."
+)
 KOBO_HEADER = "X-Lastread-Kobo"  # which Kobo an upload was read from
 
 
@@ -50,7 +54,13 @@ class Server:
         more: dict | None = None,
     ):
         """(status, body), or with with_type (status, body, media type, what
-        the X-Lastread header says)."""
+        the X-Lastread header says). Nothing is sent over plain http: an
+        address from before setup refused it is refused here."""
+        if not address.safe(self.url):
+            raise ServerError(
+                f"Nothing was sent to {self.host}. {ONLY_HTTPS} Give its https address in setup "
+                "(`lastread setup --server https://...`, or Settings in the Mac app)."
+            )
         headers = {"Authorization": "Bearer " + self._token, "User-Agent": f"lastread/{__version__}"}  # the server notes it
         if content_type:
             headers["Content-Type"] = content_type

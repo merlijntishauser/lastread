@@ -36,6 +36,7 @@ import time
 import unicodedata
 import urllib.error
 import urllib.request
+from collections.abc import Iterator
 from importlib import metadata
 
 API = os.environ.get("HARDCOVER_API", "https://api.hardcover.app/v1/graphql")
@@ -485,16 +486,17 @@ def shown(cands: list[dict]) -> list[dict]:
     return [{k: v for k, v in c.items() if k != "also"} for c in cands]
 
 
-def match_books(client: Client, rows) -> dict[str, dict]:
-    """rows: state rows without a match. Returns content_id -> match dict:
+def match_books(client: Client, rows) -> Iterator[tuple[str, dict]]:
+    """rows: state rows without a match. Gives (content_id, match) for each
+    book as it is found, so that what was looked up before a run is cut off
+    can be kept; a match is
     {how: isbn|search|uncertain|none, book_id, edition_id, pages, title, candidates}."""
-    rows = list(rows)
-    out: dict[str, dict] = {}
+    rows = list({r["content_id"]: r for r in rows}.values())  # a book on two Kobos is looked up once
     by_isbn = client.editions_by_isbn(sorted({r["isbn"] for r in rows if r["isbn"]}))
     for r in rows:
         e = by_isbn.get(r["isbn"])
         if e:
-            out[r["content_id"]] = {
+            found = {
                 "how": "isbn",
                 "book_id": e["book_id"],
                 "edition_id": e["id"],
@@ -502,6 +504,7 @@ def match_books(client: Client, rows) -> dict[str, dict]:
                 "title": e["title"],
                 "candidates": [],
             }
+            yield r["content_id"], found
             continue
         cands = client.search(f"{r['title']} {first_author(r['author'])}")
         c = choose(r["title"], r["author"], cands)
@@ -514,7 +517,7 @@ def match_books(client: Client, rows) -> dict[str, dict]:
             c = choose(r["title"], r["author"], cands, leading=False)
             offered = [] if c else [x for x in cands if related(r["title"], r["author"], x)]
         if c:
-            out[r["content_id"]] = {
+            found = {
                 "how": "search",
                 "book_id": c["book_id"],
                 "edition_id": None,
@@ -523,15 +526,9 @@ def match_books(client: Client, rows) -> dict[str, dict]:
                 "candidates": [],
             }
         else:
-            out[r["content_id"]] = {
-                "how": "uncertain" if offered else "none",
-                "book_id": None,
-                "edition_id": None,
-                "pages": None,
-                "title": None,
-                "candidates": shown(offered),
-            }
-    return out
+            how = "uncertain" if offered else "none"
+            found = {"how": how, "book_id": None, "edition_id": None, "pages": None, "title": None, "candidates": shown(offered)}
+        yield r["content_id"], found
 
 
 # --- editions -----------------------------------------------------------

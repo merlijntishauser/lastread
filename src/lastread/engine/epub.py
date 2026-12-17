@@ -23,6 +23,10 @@ CONTAINER = "META-INF/container.xml"
 MOST = 1 << 20
 COVER_MOST = 4 << 20  # as much as a cover from Kobo's cover server may be (web/covers.py)
 PICTURES = (b"\xff\xd8\xff", b"\x89PNG\r\n\x1a\n")  # JPEG and PNG: what every place a cover is shown can show
+PACKED = (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)  # all an EPUB may use; the others can make hundreds of MB of a few bytes
+# What reading a damaged file can raise: a zip, a member or XML that is not whole, a member
+# with a password or packed in an unknown way, an encoding nobody knows (LookupError).
+UNREADABLE = (OSError, ValueError, LookupError, EOFError, RuntimeError, zipfile.BadZipFile, zlib.error, ET.ParseError)
 IN_NAME = re.compile(r"(?<!\d)97[89](?:[ -]?\d){10}(?!\d)")
 
 
@@ -41,8 +45,8 @@ def about(path: str) -> dict:
     try:
         with zipfile.ZipFile(path) as z:
             opf = _rootfile(z)
-            root = ET.fromstring(_read(z, opf)) if opf else None
-    except (OSError, ValueError, KeyError, zipfile.BadZipFile, ET.ParseError):
+            root = ET.fromstring(read(z, opf)) if opf else None
+    except UNREADABLE:
         return found
     if root is None:
         return found
@@ -76,11 +80,11 @@ def cover(path: str) -> bytes | None:
     try:
         with zipfile.ZipFile(path) as z:
             opf = _rootfile(z)
-            href = _cover_href(ET.fromstring(_read(z, opf))) if opf else ""
+            href = _cover_href(ET.fromstring(read(z, opf))) if opf else ""
             if not href:
                 return None
-            data = _read(z, posixpath.normpath(posixpath.join(posixpath.dirname(opf), unquote(href))), COVER_MOST)
-    except (OSError, ValueError, KeyError, EOFError, RuntimeError, NotImplementedError, zipfile.BadZipFile, zlib.error, ET.ParseError):
+            data = read(z, posixpath.normpath(posixpath.join(posixpath.dirname(opf), unquote(href))), COVER_MOST)
+    except UNREADABLE:
         return None
     return data if data.startswith(PICTURES) else None
 
@@ -123,7 +127,7 @@ def _rootfile(z: zipfile.ZipFile) -> str:
     """Where the package document is: as META-INF/container.xml says, or
     else the one .opf file there is."""
     try:
-        container = ET.fromstring(_read(z, CONTAINER))
+        container = ET.fromstring(read(z, CONTAINER))
     except KeyError:
         container = None
     for el in container.iter() if container is not None else ():
@@ -137,7 +141,10 @@ def _rootfile(z: zipfile.ZipFile) -> str:
     return opfs[0] if len(opfs) == 1 else ""
 
 
-def _read(z: zipfile.ZipFile, name: str, most: int = MOST) -> bytes:
+def read(z: zipfile.ZipFile, name: str, most: int = MOST) -> bytes:
+    """One file of the EPUB, never more than most bytes of it; raises one of UNREADABLE."""
+    if z.getinfo(name).compress_type not in PACKED:
+        raise ValueError(f"{name} is packed in a way an EPUB is not")
     with z.open(name) as fh:
         data = fh.read(most + 1)
     if len(data) > most:

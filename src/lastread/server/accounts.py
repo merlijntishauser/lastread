@@ -356,12 +356,15 @@ def set_hardcover_user(con, name: str, hardcover_user: str) -> None:
 def clear_token(con, name: str) -> None:
     """Without a token nothing can go to Hardcover: back to dry run too.
     An OAuth connection is ended at Hardcover as well, so that it does not
-    stay listed there."""
-    oauth.revoke(_kept(con, name))
-    if token_store is not None:
-        token_store.delete()
-    con.execute("update reader set hardcover_token_enc=null, hardcover_user=null, hardcover_live=0 where name=?", (name,))
-    con.commit()
+    stay listed there. Under the renewal lock, as set_token: a sync renewing
+    the connection at that moment would keep the new one after this."""
+    with token_store.lock() if token_store is not None else _lock_for(name):
+        old = _kept(con, name)
+        if token_store is not None:
+            token_store.delete()
+        con.execute("update reader set hardcover_token_enc=null, hardcover_user=null, hardcover_live=0 where name=?", (name,))
+        con.commit()
+    oauth.revoke(old)
 
 
 # ---------- devices ----------

@@ -302,7 +302,7 @@ def computer_checks(computer, cfg=None, client=None, opener=None, by_hand: bool 
                 )
 
     out += kobo_checks(computer, cfg, wanted, os.path.join(folder, "collection"), KOBO_DB, by_hand)
-    out.append(_last_told(folder))
+    out.append(_last_sync(computer))
     out.append(
         Check(
             "Log",
@@ -326,13 +326,16 @@ def _read_only(path: str) -> sqlite3.Connection:
     return con
 
 
-def _last_told(folder: str) -> Check:
-    try:
-        with open(os.path.join(folder, "last-message.txt")) as fh:
-            lines = [line.strip() for line in fh if line.strip()]
-        return Check("Last sync", OK, f"{lines[-1]}: {lines[0]}: {' '.join(lines[1:-1])}")
-    except (OSError, IndexError):
+def _last_sync(computer) -> Check:
+    from .computer import history
+
+    last = history.last()
+    if last is None:
         return Check("Last sync", NOTE, "No sync has said anything yet.")
+    found = f"{history.when(last)}: {history.said(last)}"
+    if last["ok"]:
+        return Check("Last sync", OK, found)
+    return Check("Last sync", WARN, found, _said(computer, "`lastread sync` tries again.", "Choose Sync now to try again."))
 
 
 def kobo_checks(computer, cfg, wanted: str | None, collection_dir: str, kobo_db_path: str, by_hand: bool = True) -> list[Check]:

@@ -71,7 +71,7 @@ struct SetupGalley: View {
 
     private var server: Bool { mode == "server" }
     private var wanted: String { address.trimmingCharacters(in: .whitespacesAndNewlines) }
-    private var ready: Bool { !server || wanted.hasPrefix("https://") || wanted.hasPrefix("http://") }
+    private var ready: Bool { !server || wanted.hasPrefix("https://") }
     private var working: Bool { model.setupRun?.working ?? false }
 
     var body: some View {

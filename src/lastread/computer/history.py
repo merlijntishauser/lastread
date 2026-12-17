@@ -53,6 +53,30 @@ def syncs() -> list[dict]:
     return list(reversed(_lines()))
 
 
+def last() -> dict | None:
+    """The newest sync: from the history, or, before there was one, from
+    the last thing a sync said (last-message.txt: title, message, when)."""
+    kept = syncs()
+    if kept:
+        return kept[0]
+    try:
+        with open(os.path.join(config.state_dir(), "last-message.txt")) as fh:
+            lines = [line.strip() for line in fh if line.strip()]
+        at = datetime.strptime(lines[-1], "%d %b %Y, %H:%M").astimezone().isoformat(timespec="seconds")
+    except (OSError, IndexError, ValueError):
+        return None
+    return {"at": at, "trigger": "", "ok": True, "title": lines[0], "message": " ".join(lines[1:-1])}
+
+
+def when(sync: dict) -> str:
+    return datetime.fromisoformat(sync["at"]).astimezone().strftime("%-d %b %Y, %H:%M")
+
+
+def said(sync: dict) -> str:
+    """What a sync said, in a sentence; one with nothing to tell says that."""
+    return f"{sync['title']}: {sync['message']}" if sync["message"] else "Nothing new."
+
+
 def _lines() -> list[dict]:
     out = []
     try:

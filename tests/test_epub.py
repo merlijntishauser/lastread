@@ -6,6 +6,8 @@ import os
 import sqlite3
 import zipfile
 
+import pytest
+
 from lastread.computer import runner
 from lastread.engine import epub, kobo_db, state
 from tests.kobo_fixture import BOOKS, SIDELOADED, make
@@ -34,6 +36,47 @@ def an_epub(path, *identifiers, container=True):
             z.writestr("META-INF/container.xml", CONTAINER)
         z.writestr("OEBPS/content.opf", OPF.format("\n    ".join(identifiers)))
     return str(path)
+
+
+DAMAGE = ("stream", "encrypted", "method", "encoding", "lzma")
+
+
+def a_damaged_epub(path, how):
+    """An EPUB whose table of contents can be read and whose files cannot: what a
+    download cut short or a bad card leaves, or a member this tool cannot unpack."""
+    an_epub(path, "<dc:identifier>urn:isbn:9780306406157</dc:identifier>")  # makes the folder
+    container = CONTAINER.replace('version="1.0"?', 'version="1.0" encoding="x-nope"?') if how == "encoding" else CONTAINER
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_LZMA if how == "lzma" else zipfile.ZIP_DEFLATED) as z:
+        z.writestr("META-INF/container.xml", container)
+        z.writestr(
+            "META-INF/encryption.xml", "<encryption/>" if how != "encoding" else '<?xml version="1.0" encoding="x-nope"?><encryption/>'
+        )
+        z.writestr("OEBPS/content.opf", OPF.format(""))
+    with zipfile.ZipFile(path) as z:
+        infos, directory = [z.getinfo("META-INF/container.xml"), z.getinfo("META-INF/encryption.xml")], z.start_dir
+    with open(path, "rb") as fh:
+        raw = bytearray(fh.read())
+    for i in infos:
+        name = i.filename.encode()
+        data, entry = i.header_offset + 30 + len(name), raw.index(name, directory) - 46
+        if how in ("stream", "lzma"):
+            at = data + (9 if how == "lzma" else 0)  # past LZMA's own header
+            raw[at : at + 8] = b"\xff" * 8
+        elif how == "encrypted":
+            raw[i.header_offset + 6] |= 1
+            raw[entry + 8] |= 1
+        elif how == "method":
+            raw[i.header_offset + 8] = raw[entry + 10] = 97
+    with open(path, "wb") as fh:
+        fh.write(raw)
+    return str(path)
+
+
+@pytest.mark.parametrize("how", DAMAGE)
+def test_a_damaged_epub_says_nothing_and_raises_nothing(tmp_path, how):
+    path = a_damaged_epub(tmp_path / "Damaged.epub", how)
+    assert epub.about(path) == {"title": "", "author": "", "isbn": ""}
+    assert epub.cover(path) is None
 
 
 def test_an_epub_names_its_isbn_and_other_numbers_are_not_taken_for_one(tmp_path):

@@ -19,7 +19,7 @@ from lastread.engine import epub, kobo_db, state, tokobo
 from lastread.web import covers
 from tests.kobo_fixture import BOOKS
 from tests.test_computer import FakeComputer, register, server  # noqa: F401  (server: a fixture)
-from tests.test_epub import CONTAINER, ISBN, JPEG, PNG, a_covered_epub, an_epub
+from tests.test_epub import CONTAINER, DAMAGE, ISBN, JPEG, PNG, a_covered_epub, a_damaged_epub, an_epub
 from tests.test_local import LOCAL, ORIGIN, kobo, local, st  # noqa: F401  (local: a fixture)
 
 ENCRYPTION = """<?xml version="1.0"?>
@@ -113,6 +113,32 @@ def test_only_the_books_of_the_folder_you_chose_and_nothing_without_one(plugged,
     assert out.message == "2 books put on the Kobo. Eject before unplugging."
     # Only into its own folder on the Kobo: the rest of the Kobo is as it was.
     assert sorted(os.listdir(mount(home))) == [".kobo", tokobo.FOLDER]
+
+
+@pytest.mark.parametrize("how", DAMAGE)
+def test_a_damaged_book_is_refused_and_the_others_still_go(plugged, home, how):
+    mac, books, cfg, _ = plugged
+    a_damaged_epub(books / "A damaged one.epub", how)  # the first of the folder
+    a_book(books / "Good.epub", "Good")
+    out = runner.sync(mac, cfg)
+    assert on_kobo(home) == ["Good.epub"]
+    assert "A damaged one.epub" in out.message and tokobo.NOT_AN_EPUB in out.message
+    assert runner.sync(mac, cfg).ok  # and said once
+
+
+@pytest.mark.parametrize("how", DAMAGE)
+def test_a_damaged_book_on_the_kobo_does_not_stop_the_sync(plugged, home, how):
+    mac, _, _, db = plugged
+    con = sqlite3.connect(db)
+    con.execute(
+        "insert into content values (?, '6', 'application/epub+zip', 'Damaged', 'y', '', 5, 1, '', 60, '', '', 'en', 0, '')",
+        ("file:///mnt/onboard/Damaged.epub",),
+    )
+    con.commit()
+    con.close()
+    a_damaged_epub(os.path.join(mount(home), "Damaged.epub"), how)
+    assert runner.sync(mac, LOCAL).ok
+    assert st(home).execute("select count(*) from book where title = 'Damaged'").fetchone()[0] == 1
 
 
 def test_only_epubs_and_a_book_with_drm_is_refused_and_said_once(plugged, home):

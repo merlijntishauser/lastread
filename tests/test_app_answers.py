@@ -5,9 +5,11 @@ are what the app is built against; each answer here has their shape."""
 
 import contextlib
 import fcntl
+import http.server
 import json
 import os
 import pathlib
+import threading
 from datetime import datetime, timedelta
 
 import pytest
@@ -541,6 +543,73 @@ def test_setup_with_check_asks_the_server_first_and_changes_nothing_when_it_does
     assert "knows this computer already" in capsys.readouterr().out
     cli.main(["setup", "--new-token", "--check", "--no-trigger"], computer=computer)
     assert "Paste this computer's hash" in capsys.readouterr().out  # a new token is a new device to the server
+
+
+@contextlib.contextmanager
+def another_server():
+    """A server that knows nobody, and keeps what it was sent as a token."""
+    seen = []
+
+    class Stranger(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            seen.append(self.headers.get("Authorization"))
+            self.send_response(401)
+            self.end_headers()
+
+        def log_message(self, *a):
+            pass
+
+    srv = http.server.HTTPServer(("127.0.0.1", 0), Stranger)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        yield f"http://127.0.0.1:{srv.server_address[1]}", seen
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
+def test_an_upload_token_never_goes_to_another_server_than_its_own(home, server, capsys):  # noqa: F811
+    computer = FakeComputer(home / "Volumes")
+    setup = lambda *args: cli.main(["setup", *args, "--no-trigger"], computer=computer)  # noqa: E731
+    setup("--server", server.url)
+    first = computer.secret(UPLOAD)
+    setup("--server", server.url + "/")  # the same server: the same token
+    assert computer.secret(UPLOAD) == first
+    with another_server() as (other, seen):
+        setup("--server", other, "--check")
+        second = computer.secret(UPLOAD)
+        assert second != first and seen == ["Bearer " + second]  # asked with the token it will get
+        assert config.load().server == other
+        assert "the one before was for another server" in " ".join(capsys.readouterr().out.split())
+        # By way of local mode, and without asking first.
+        setup("--local")
+        setup("--server", server.url)
+        assert computer.secret(UPLOAD) not in (first, second) and len(seen) == 1
+    # A server that does not answer changes nothing: not the server, not the token.
+    kept = computer.secret(UPLOAD)
+    with pytest.raises(SystemExit, match="Nothing was changed"):
+        setup("--server", "http://127.0.0.1:9", "--check")
+    assert (config.load().server, computer.secret(UPLOAD)) == (server.url, kept)
+
+
+def test_a_server_over_plain_http_is_refused(home):
+    computer = FakeComputer(home / "Volumes")
+    config.save(config.Config())
+    for plain in ("http://kobo.example.org", "HTTP://kobo.example.org", "http://198.51.100.5:3012", "https://", "kobo.example.org"):
+        for check in ([], ["--check"]):
+            with pytest.raises(SystemExit, match="starts with https://"):
+                cli.main(["setup", "--server", plain, "--no-trigger", *check], computer=computer)
+        assert config.load().mode == "local" and not computer.secret(UPLOAD)
+
+
+def test_nothing_is_sent_to_a_plain_http_server_set_up_before_it_was_refused(home):
+    plug_in(home)
+    computer = FakeComputer(home / "Volumes")
+    computer.set_secret(UPLOAD, "t" * 64)
+    config.save(config.Config(server="http://kobo.example.org"))
+    sent = []
+    out = runner.sync(computer, config.load(), opener=lambda *a, **kw: sent.append(a))
+    assert not out.ok and "https" in out.message and "lastread setup" in out.message and sent == []
 
 
 # ---------- to-kobo ----------

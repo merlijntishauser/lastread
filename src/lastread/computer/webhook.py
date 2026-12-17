@@ -19,28 +19,19 @@ and `reading` and `summary` are always the whole present state.
 
 from __future__ import annotations
 
-import ipaddress
 import json
 import urllib.error
 import urllib.request
 from urllib.parse import urlparse
 
 from .. import __version__
+from . import address
 
 TIMEOUT = 10
 
 
 class WebhookError(Exception):
     """Something the person can act on; str() is the message."""
-
-
-def _loopback(host: str) -> bool:
-    if host == "localhost":
-        return True
-    try:
-        return ipaddress.ip_address(host).is_loopback
-    except ValueError:
-        return False
 
 
 def problem(url: str) -> str:
@@ -50,7 +41,7 @@ def problem(url: str) -> str:
         return "That is not a web address: it should start with https://."
     if u.username or u.password:
         return "Leave the user name and password out of the address; give a token with --token instead."
-    if u.scheme == "http" and not _loopback(u.hostname):
+    if u.scheme == "http" and not address.loopback(u.hostname):
         return "Only https: over plain http the token and your reading would cross the network readable. (http is fine to this computer itself.)"
     return ""
 

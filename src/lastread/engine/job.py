@@ -90,11 +90,13 @@ def run(db_path: str, reader: str, live: bool, client: hardcover.Client | None =
             long_ago = (datetime.now(UTC) - timedelta(days=LOOK_AGAIN_DAYS)).strftime("%Y-%m-%dT%H:%M:%SZ")
             again = [r for r in waiting if r["content_id"] not in first_look and (r["hc_looked_at"] or "") <= long_ago]
             todo += sorted(again, key=lambda r: r["hc_looked_at"] or "")[:LOOK_AGAIN_AT_ONCE]
-            for cid, m in hardcover.match_books(client, todo).items():
-                con.execute(
+            for cid, m in hardcover.match_books(client, todo):
+                # Each book kept at once: a run cut off has not looked up the others for nothing. And only
+                # where there is still no match: the reader may have chosen one meanwhile (M3).
+                kept = con.execute(
                     """update book set hc_how=?, hc_book_id=?, hc_edition_id=?, hc_pages=?, hc_title=?, hc_candidates=?, hc_looked=?,
                                hc_looked_at=?
-                               where reader=? and content_id=?""",
+                               where reader=? and content_id=? and hc_book_id is null""",
                     (
                         m["how"],
                         m["book_id"],
@@ -107,14 +109,16 @@ def run(db_path: str, reader: str, live: bool, client: hardcover.Client | None =
                         reader,
                         cid,
                     ),
-                )
+                ).rowcount
+                con.commit()
+                if not kept:
+                    continue
                 if m["book_id"] or cid in first_look:  # a book that waits as it did is no news to the reader
                     counts["matched" if m["book_id"] else "uncertain"] += 1
                 if m["book_id"]:
                     log.debug("matched %r: Hardcover book %s (%s)", m["title"], m["book_id"], m["how"])
                 else:
                     log.debug("no sure match for Kobo book %s: left for the reader to choose", cid)
-            con.commit()
             counts["editions"] = choose_editions(con, reader, client)
             existing = {u["book_id"]: u for u in shelf}
             rows = syncing_rows(con, reader)
@@ -240,7 +244,9 @@ EDITION_RECHECK_DAYS = 30
 def choose_editions(con, reader: str, client) -> int:
     """Pick an edition (hardcover.choose_edition) for matched books whose
     edition the reader has not chosen on Hardcover. Checked once, and again
-    after EDITION_RECHECK_DAYS: the catalogue gains editions over time."""
+    after EDITION_RECHECK_DAYS: the catalogue gains editions over time.
+    Only for the book it was asked for: the reader may have chosen another
+    one while Hardcover answered."""
     cutoff = (datetime.now(UTC) - timedelta(days=EDITION_RECHECK_DAYS)).strftime("%Y-%m-%dT%H:%M:%SZ")
     rows = [
         r
@@ -254,32 +260,31 @@ def choose_editions(con, reader: str, client) -> int:
     )
     changed = 0
     for r in rows:
+        book = (reader, r["content_id"], r["hc_book_id"])
         e = hardcover.choose_edition(r["isbn"] or "", r["language"] or "", editions.get(r["hc_book_id"], []), audio=bool(r["audio"]))
         if e and e["id"] != r["hc_edition_id"]:
-            con.execute(
+            now = con.execute(
                 """update book set hc_edition_id=?, hc_edition_by='auto', hc_pages=?, hc_format_id=?, hc_format=?
-                           where reader=? and content_id=?""",
+                           where reader=? and content_id=? and hc_book_id=?""",
                 (
                     e["id"],
                     e.get("pages") or r["hc_pages"],
                     e.get("reading_format_id"),
                     hardcover.format_name(e.get("reading_format_id"), e.get("edition_format")),
-                    reader,
-                    r["content_id"],
+                    *book,
                 ),
-            )
-            changed += 1
+            ).rowcount
+            changed += now > 0
         elif e:
             con.execute(
-                "update book set hc_edition_by='auto', hc_format_id=?, hc_format=? where reader=? and content_id=?",
+                "update book set hc_edition_by='auto', hc_format_id=?, hc_format=? where reader=? and content_id=? and hc_book_id=?",
                 (
                     e.get("reading_format_id"),
                     hardcover.format_name(e.get("reading_format_id"), e.get("edition_format")),
-                    reader,
-                    r["content_id"],
+                    *book,
                 ),
             )
-        con.execute("update book set hc_edition_checked=? where reader=? and content_id=?", (state.now(), reader, r["content_id"]))
+        con.execute("update book set hc_edition_checked=? where reader=? and content_id=? and hc_book_id=?", (state.now(), *book))
     con.commit()
     return changed
 
