@@ -731,8 +731,13 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUserNotifi
         } else if closing === about {
             about = nil
         }
-        if window == nil && settings == nil && help == nil && notes == nil && about == nil { NSApp.setActivationPolicy(.accessory) }
+        leaveDock()
         end()
+    }
+
+    /// No Dock icon and no menu bar once the last window is closed, the update's included.
+    func leaveDock() {
+        if window == nil && settings == nil && help == nil && notes == nil && about == nil && !Updater.shared.open { NSApp.setActivationPolicy(.accessory) }
     }
 
     /// Check for Updates… in the app menu: GitHub now, the answer in a dialog.

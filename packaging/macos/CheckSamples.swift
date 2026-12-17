@@ -2,7 +2,7 @@
 // samples in packaging/macos/samples, which the tool is held to as well
 // (tests/test_app_answers.py). Built and run by the macos-app job:
 //
-//   swiftc -parse-as-library Model.swift Changelog.swift CheckSamples.swift -o check && ./check samples
+//   swiftc -parse-as-library Model.swift Changelog.swift Turns.swift CheckSamples.swift -o check && ./check samples
 
 import Foundation
 
@@ -102,6 +102,64 @@ struct CheckSamples {
         } else {
             print("wrong CHANGELOG.md: \(notes.count) releases, not as expected")
             failed = true
+        }
+        // Which answer for the list of books the window shows (Turns.swift), around the changes made in it.
+        func turns(_ name: String, _ fine: (inout BooksTurns) -> Bool) {
+            var turns = BooksTurns()
+            if fine(&turns) {
+                print("ok    the list of books: \(name)")
+            } else {
+                print("wrong the list of books: \(name)")
+                failed = true
+            }
+        }
+        turns("an answer is shown") { t in
+            let one = t.ask()
+            return t.answered(one, covers: false) == .show
+        }
+        turns("only the last question's answer is shown, and the covers are asked for again") { t in
+            let covers = t.ask(), plain = t.ask()
+            return t.answered(plain, covers: false) == .show && t.answered(covers, covers: true) == .askAgain
+        }
+        turns("a change with no question open needs no new list") { t in
+            t.began()
+            return t.ended() == .fine
+        }
+        turns("a list asked for before a change is not shown after it, and is asked for again") { t in
+            let before = t.ask()
+            t.began()
+            guard t.ended() == .ask(covers: false) else { return false }
+            let after = t.ask()
+            return t.answered(before, covers: false) == .leave && t.answered(after, covers: false) == .show
+        }
+        turns("a list that comes during a change is not shown, and is asked for again after it") { t in
+            t.began()
+            let during = t.ask()
+            return t.answered(during, covers: false) == .leave && t.ended() == .ask(covers: false)
+        }
+        turns("covers that come during a change are asked for again after it, not at once") { t in
+            let covers = t.ask()
+            t.began()
+            guard t.answered(covers, covers: true) == .leave, t.ended() == .ask(covers: true) else { return false }
+            let again = t.ask()
+            t.began()  // and once: the next change does not ask for them
+            return t.answered(again, covers: true) == .leave && t.ended() == .ask(covers: true)
+                && t.answered(t.ask(), covers: true) == .show && { t.began(); return t.ended() == .fine }()
+        }
+        turns("covers passed by a newer list, coming during a change, are not lost") { t in
+            let covers = t.ask(), plain = t.ask()
+            guard t.answered(plain, covers: false) == .show else { return false }
+            t.began()
+            return t.answered(covers, covers: true) == .leave && t.ended() == .ask(covers: true)
+        }
+        turns("after changes at the same time the list is asked for once, when the last one is in") { t in
+            t.began()
+            t.began()
+            guard t.ended() == .wait, t.ended() == .ask(covers: false) else { return false }
+            let list = t.ask()
+            guard t.answered(list, covers: false) == .show else { return false }
+            t.began()
+            return t.ended() == .fine
         }
         exit(failed ? 1 : 0)
     }

@@ -40,6 +40,14 @@ minor version may change behaviour; the notes will say so.
   as in order.
 - **Disconnect from Hardcover also holds while a sync is renewing the
   connection.** The renewed connection was kept after it.
+- **Mac app: a Sync or State you just set no longer jumps back.** A list
+  of books the app had asked for before the change, or that came while it
+  was being made, was drawn over it. That list is now left out, and a
+  new one asked for.
+- **Mac app: closing the main window no longer ends an update.** During
+  the download it quit the app, and the update was gone without a word.
+  The update's own window now keeps the app open until it is done or
+  cancelled.
 - **Mac app: plugging the Kobo in again starts a sync, also after its
   window was opened during the last one.** A window opened while a sync
   the Kobo started was still running (by a click on its notification, or

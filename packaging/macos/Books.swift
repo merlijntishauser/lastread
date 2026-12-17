@@ -48,10 +48,12 @@ extension WindowModel {
         }
         if let shown, let n = books?.books.firstIndex(where: { $0.id == id }) { shown(&books!.books[n]) }
         changing.insert(id)
+        turns.began()
         DispatchQueue.global(qos: .userInitiated).async {
             let found = answer(BookAnswer.self, ["book", id] + args + ["--json"])
             DispatchQueue.main.async {
                 self.changing.remove(id)
+                let ended = self.turns.ended()
                 switch found {
                 case .success(let changed):
                     if let n = self.books?.books.firstIndex(where: { $0.id == id }) { self.books?.books[n] = changed.book }
@@ -62,8 +64,9 @@ extension WindowModel {
                     self.books?.needsYou = changed.needsYou
                 case .failure(let why):
                     self.problem = said(why)
-                    self.loadBooks()  // back to what the tool has
+                    if ended == .fine { self.loadBooks() }  // back to what the tool has
                 }
+                if case .ask(let covers) = ended { self.loadBooks(covers: covers) }
             }
         }
     }
@@ -72,15 +75,18 @@ extension WindowModel {
     func setAll(_ sync: String) {
         let args = ["books", "--sync", sync, "--filter", filter, "--search", search.trimmingCharacters(in: .whitespaces)]
         let expect = ["--expect", String(shownBooks.count), "--json"]
+        turns.began()
         DispatchQueue.global(qos: .userInitiated).async {
             let found = answer(BooksAnswer.self, args + expect)
             let now = answer(StatusAnswer.self, ["status", "--json"])
             DispatchQueue.main.async {
+                let ended = self.turns.ended()
                 switch found {
-                case .success(let list): self.books = list
+                case .success(let list): if ended == .fine { self.books = list }  // otherwise asked for again: it may miss another change
                 case .failure(let why): self.problem = said(why)
                 }
                 if case .success(let status) = now { self.status = status }
+                if case .ask(let covers) = ended { self.loadBooks(covers: covers) }
             }
         }
     }

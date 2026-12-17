@@ -25,6 +25,7 @@ final class Updater: NSObject, ObservableObject, URLSessionDownloadDelegate, NSW
     @Published private(set) var fraction: Double?  // the download's part done; nil while it checks or installs
     @Published private(set) var refused: String?
     private var window: NSWindow?
+    var open: Bool { window != nil }
     private var download: URLSessionDownloadTask?
     private var work: URL?
     private(set) var installing = false  // the check and the swap: not to be broken off, also not by Quit
@@ -197,6 +198,7 @@ final class Updater: NSObject, ObservableObject, URLSessionDownloadDelegate, NSW
         window.delegate = self
         window.center()
         self.window = window
+        (NSApp.delegate as? App)?.begin()  // as the other windows: the main one can be closed during the download
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
     }
@@ -207,6 +209,9 @@ final class Updater: NSObject, ObservableObject, URLSessionDownloadDelegate, NSW
         download?.cancel()
         cleanUp()
         window = nil
+        let app = NSApp.delegate as? App
+        app?.leaveDock()
+        app?.end()
     }
 }
 

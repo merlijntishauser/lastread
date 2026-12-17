@@ -363,3 +363,22 @@ def test_no_line_beside_the_folders_table_sizes_itself_to_its_height():
         body = source.split(f"struct {bar}: View")[1].split("\nstruct ")[0]
         code = "\n".join(line.split("//")[0] for line in body.splitlines())
         assert "vertical: true" not in code, f"{bar} has a line that sizes itself to its height"
+
+
+def test_the_update_window_keeps_the_app_open():
+    """The app quits when the count of what it still has to do (begin, end)
+    is at nothing. The update's window did not count: closing the main window
+    during the download quit the app, and the update was gone without a word.
+    It also needs the Dock icon, as every other window does."""
+
+    def body(source, start):  # a function's lines, up to the brace that closes it
+        return source.split(start)[1].split("\n    }\n")[0]
+
+    update = (MACOS / "Update.swift").read_text()
+    assert ".begin()" in body(update, "func show() {"), "the window does not keep the app"
+    closes = body(update, "func windowWillClose(_ notification: Notification) {")
+    assert ".end()" in closes, "the app stays after its last window closed"
+    assert closes.index("window = nil") < closes.index(".leaveDock()") < closes.index(".end()")
+    app = (MACOS / "Lastread.swift").read_text()
+    assert "!Updater.shared.open" in body(app, "func leaveDock() {")
+    assert "leaveDock()" in body(app, "func windowWillClose(_ notification: Notification) {")

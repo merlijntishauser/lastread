@@ -275,7 +275,8 @@ started in three ways:
   shows as "Syncing…" while it runs (`status --json` says so, from the
   sync's lock; the sync keeps a `sync.running` marker in the tool's folder,
   which wakes the window), and in History when it ends. With the window open the app has a
-  Dock icon and a menu bar; closing the window quits it. The menu bar has
+  Dock icon and a menu bar; closing its last window quits it (the update's
+  window counts too: an update goes on when the main one is closed). The menu bar has
   the full Edit menu (the text fields' keys, ⌘V among them, go through it)
   and a *Sync* menu: *Sync Now* (⌘R), *Check Again* (⇧⌘R) and *Show the
   Log*; *About* is a window of its own (`About.swift`): the app
@@ -420,7 +421,9 @@ check above never does.
   that it runs on the Mac it was built on. CI builds it on every push and
   starts the tool in it, so a broken bundle shows up before a release, and
   checks that the app reads the sample answers in `packaging/macos/samples`
-  (`CheckSamples.swift`), which the tool's tests hold the tool to.
+  (`CheckSamples.swift`), which the tool's tests hold the tool to. The same
+  check holds the app to which list of books it shows around a change
+  (`Turns.swift`).
 - `KHS_PREVIEW=1 packaging/macos/build.sh ...` builds a preview: its own
   bundle id and name, its own folder
   (`~/Library/Application Support/kobo-hardcover-sync-preview`, to copy a
