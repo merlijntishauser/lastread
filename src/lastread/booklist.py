@@ -1,7 +1,7 @@
 """The list of books as the reader sees it, in words and not in markup:
 which books a view holds and in what order, and per book the Hardcover
 status line and the correction the next sync makes. The page draws it
-(web/app.py), and so will the Mac app, through the tool's JSON; what a
+(web/book.py), and so will the Mac app, through the tool's JSON; what a
 sync does with a book is decided in engine/plan.py, once, for both."""
 
 from __future__ import annotations

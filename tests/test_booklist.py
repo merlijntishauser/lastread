@@ -8,7 +8,7 @@ import re
 from lastread import booklist
 from lastread.engine import kobo_db, state
 from lastread.engine.plan import quiet_for
-from lastread.web import app
+from lastread.web import book
 from tests.test_core import FAMILY, MINE, OLD, UNTOUCHED, make_kobo, matched
 
 
@@ -77,14 +77,14 @@ def test_details_in_words_say_what_the_pages_details_say(tmp_path):
     quiet = quiet_for(st, "robin")
     for r in booklist.query_rows(st, "robin", "", "all", "last_read"):
         said = booklist.details(r)
-        page = html.unescape(re.sub(r"<[^>]+>", " ", app.details_fragment(r, booklist.hc_status(r, False, quiet), "")))
+        page = html.unescape(re.sub(r"<[^>]+>", " ", book.details_fragment(r, booklist.hc_status(r, False, quiet), "")))
         page = re.sub(r"\s+", " ", page)
         for label, value in said["kobo"] + said["hardcover"]:
             assert label in page, label
             for part in re.split(r" \(|\)$", value):  # what the page sets apart in grey stands in brackets here
                 assert part.strip() in page, (label, part)
         words, kept = booklist.edition(r)
-        assert html.unescape(words) in html.unescape(app.edition_line(r)) and kept == (r["content_id"] == "old")
+        assert html.unescape(words) in html.unescape(book.edition_line(r)) and kept == (r["content_id"] == "old")
     assert booklist.edition(st.execute("select * from reader_book where content_id='old'").fetchone()) == ("Old, the book, Ebook", True)
     fam = booklist.details(st.execute("select * from reader_book where content_id='fam'").fetchone())
     assert fam["candidates"] == [{"id": 9, "title": "Family", "author": "B"}] and not fam["on_shelf"] and fam["link"] == ""
