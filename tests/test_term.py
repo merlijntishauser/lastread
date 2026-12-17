@@ -115,12 +115,27 @@ def test_the_first_help_page_is_written_for_a_reader(capsys):
     assert ex.value.code == 0 and out.startswith("Lastread ") and "SUPPRESS" not in out and "\x1b" not in out
     assert "On the computer you plug the Kobo into\n  setup      Make this computer sync a plugged-in Kobo\n" in out
     assert "\nOn a server\n  serve      Run the server" in out and "  page " not in out
-    for _, commands in cli.COMMANDS:  # every command it names is one the tool has
-        for name, _ in commands:
-            with pytest.raises(SystemExit) as known:
-                cli.main([name, "--help"])
-            assert known.value.code == 0
+
+
+def test_one_table_names_every_command_and_what_runs_it(capsys):
+    sub = next(a for a in cli.parser()._actions if a.dest == "cmd")
+    table = [c for _, commands in cli.COMMANDS for c in commands]
+    assert set(sub.choices) == {c.name for c in table} and all(callable(c.run) for c in table)
+    for c in table:
+        with pytest.raises(SystemExit) as known:
+            cli.main([c.name, "--help"])
+        assert known.value.code == 0
+    # On the first page: each command with words of its own there, and no other.
     capsys.readouterr()
+    with pytest.raises(SystemExit):
+        cli.main(["--help"])
+    page = capsys.readouterr().out
+    assert [line.split()[0] for line in page.splitlines() if line.startswith("  ")] == [c.name for c in table if c.says]
+    # A command it does not have: every one it has is named, but the one `open` starts.
+    with pytest.raises(SystemExit) as unknown:
+        cli.main([])
+    assert unknown.value.code == 2
+    assert sub.metavar == "{" + ",".join(dict.fromkeys(c.name for c in table if c.name != "page")) + "}"
 
 
 def a_reader_with_books(home, live):

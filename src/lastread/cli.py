@@ -134,7 +134,9 @@ import sqlite3
 import sys
 import tempfile
 import time
+from collections.abc import Callable
 from datetime import datetime
+from typing import NamedTuple
 from urllib.parse import quote
 
 from . import __version__, term
@@ -143,37 +145,6 @@ from .env import env
 from .term import FAIL, NOTE, OK, WARN, Row, plural
 
 HOME_PAGE = "https://github.com/merlijntishauser/lastread"
-COMMANDS = (
-    (
-        "On the computer you plug the Kobo into",
-        (
-            ("setup", "Make this computer sync a plugged-in Kobo"),
-            ("token", "Connect to Hardcover (when everything runs on this computer)"),
-            ("sync", "One sync now"),
-            ("status", "What is set up, and what it sees"),
-            ("doctor", "Check everything a sync depends on; changes nothing"),
-            ("history", "The last syncs, and what each did"),
-            ("settings", "This computer's settings; --set NAME=VALUE changes one"),
-            ("books", "Your books, and what the next sync does with each"),
-            ("book", "One book, and changing how it syncs"),
-            ("open", "Open the page with your books"),
-            ("export", "Your reading as JSON, for a database of your own"),
-            ("webhook", "POST each sync to an address of your own"),
-            ("to-kobo", "Put the books from a folder of yours on the Kobo"),
-            ("put", "Put a book on the Kobo that is plugged in, now; also on one that is not yours"),
-            ("kobo", "Which Kobos are yours; one that is not is left alone"),
-            ("uninstall", "Remove the trigger"),
-        ),
-    ),
-    (
-        "On a server",
-        (
-            ("serve", "Run the server: the page and the upload endpoint"),
-            ("import", "Import a KoboReader.sqlite by hand"),
-            ("export", "A reader's reading as JSON (--reader NAME)"),
-        ),
-    ),
-)
 SHOWN_BOOKS = 12  # a run by hand names this many books, and counts the rest
 SCHEMA = 1  # of every JSON answer (--json, sync --steps): what the Mac app reads; raised when a field changes meaning
 SETTABLE = ("eject_after_sync", "verbose_log", "allow_untested_kobo", "check_for_updates")  # settings --set
@@ -193,8 +164,9 @@ class _Parser(argparse.ArgumentParser):
         for title, commands in COMMANDS:
             screen.line()
             screen.heading(title)
-            for name, what in commands:
-                screen.line(f"  {screen.style(f'{name:<10}', term.CYAN)} {what}")
+            for c in commands:
+                if c.says:
+                    screen.line(f"  {screen.style(f'{c.name:<10}', term.CYAN)} {c.says}")
         screen.line()
         screen.say("lastread <command> --help says more about one command.")
         screen.line(screen.style(HOME_PAGE, term.DIM))
@@ -208,45 +180,45 @@ def parser() -> argparse.ArgumentParser:
     sub = p.add_subparsers(
         dest="cmd",
         required=True,
-        metavar="{setup,token,sync,status,doctor,history,settings,update,open,export,webhook,to-kobo,put,kobo,uninstall,serve,import}",
+        metavar="{" + ",".join(name for name in _commands() if name != "page") + "}",
     )
-    stp = sub.add_parser("setup", help="make this computer sync a plugged-in Kobo")
+    stp = sub.add_parser("setup")
     stp.add_argument("--server", default="", help="the server's address, e.g. https://kobo.example.org")
     stp.add_argument("--local", action="store_true", help="everything on this computer, no server")
     stp.add_argument("--new-token", action="store_true", help="replace the upload token (the device must be added again)")
     stp.add_argument("--rebuild-app", action="store_true", help="rebuild the small app (it then needs its permission again)")
     stp.add_argument("--no-trigger", action="store_true", help="only the settings: you run `sync` yourself")
     stp.add_argument("--check", action="store_true", help="first ask the server whether it answers; change nothing if not")
-    tok = sub.add_parser("token", help="local mode: store your Hardcover token")
+    tok = sub.add_parser("token")
     tok.add_argument("--remove", action="store_true", help="forget the token (and go back to dry run)")
     tok.add_argument("--paste", action="store_true", help="paste a token made on Hardcover, instead of connecting there")
     tok.add_argument("--code", action="store_true", help="connect with a code to compare, instead of in the browser")
     tok.add_argument("--start-over", action="store_true", help="put your books on the shelf of the account you are connected to now")
     tok.add_argument("--json", action="store_true", help="each step as a line of JSON, for the Mac app")
-    sub.add_parser("page")  # what `open` starts in local mode; no help text, so it is not listed
-    syn = sub.add_parser("sync", help="one sync now")
+    sub.add_parser("page")
+    syn = sub.add_parser("sync")
     syn.add_argument("--trigger", default="", help=argparse.SUPPRESS)  # "mount": the plug-in trigger; "app": Sync now in the Mac app
     syn.add_argument("--verbose", action="store_true", help="also show the log while it runs: a line per book and per request")
     syn.add_argument("--steps", action="store_true", help="each step, then the outcome, as a line of JSON (for the Mac app)")
-    sta = sub.add_parser("status", help="what is set up, and what it sees")
+    sta = sub.add_parser("status")
     sta.add_argument("--json", action="store_true", help="as JSON")
-    doc = sub.add_parser("doctor", help="check everything a sync depends on; changes nothing")
+    doc = sub.add_parser("doctor")
     doc.add_argument("--json", action="store_true", help="as JSON")
-    his = sub.add_parser("history", help="the last syncs, and what each did")
+    his = sub.add_parser("history")
     his.add_argument("--json", action="store_true", help="as JSON")
-    sts = sub.add_parser("settings", help="this computer's settings")
+    sts = sub.add_parser("settings")
     sts.add_argument("--set", action="append", default=[], metavar="NAME=VALUE", help=f"change one: {', '.join(SETTABLE)}; true or false")
     sts.add_argument("--json", action="store_true", help="as JSON")
-    upd = sub.add_parser("update", help="ask now whether there is a newer version")
+    upd = sub.add_parser("update")
     upd.add_argument("--json", action="store_true", help="as JSON")
-    bks = sub.add_parser("books", help="local mode: your books, and what the next sync does with each")
+    bks = sub.add_parser("books")
     bks.add_argument("--json", action="store_true", help="as JSON")
     bks.add_argument("--covers", action="store_true", help="first fetch the covers not on this computer yet")
     bks.add_argument("--sync", choices=state.MODES, help="set Sync for every book of --filter and --search, as Set all on the page")
     bks.add_argument("--filter", default="all", help="with --sync: one of the page's filters (all, on, needs_match, ...)")
     bks.add_argument("--search", default="", metavar="TEXT", help="with --sync: only the books whose title or author holds TEXT")
     bks.add_argument("--expect", type=int, metavar="N", help="with --sync: change nothing unless that is N books")
-    bk = sub.add_parser("book", help="local mode: one book, and changing how it syncs")
+    bk = sub.add_parser("book")
     bk.add_argument("id", help="the book's id, as books --json gives it")
     bk.add_argument("--sync", choices=state.MODES, help="whether it syncs")
     bk.add_argument("--state", choices=state.STATES, help="its State; the Kobo's own is kobo")
@@ -257,19 +229,19 @@ def parser() -> argparse.ArgumentParser:
     bk.add_argument("--not-now", action="store_true", help="not the tip for a month: books --json gives another")
     bk.add_argument("--large-cover", action="store_true", help="also its cover large (fetched once and kept): large in the answer")
     bk.add_argument("--json", action="store_true", help="as JSON")
-    opn = sub.add_parser("open", help="open the page")
+    opn = sub.add_parser("open")
     opn.add_argument("--book", default="", metavar="ID", help="at this book, with its details (its id in books --json)")
-    exp = sub.add_parser("export", help="your reading as JSON, for a database or dashboard of your own")
+    exp = sub.add_parser("export")
     exp.add_argument("--output", default="", metavar="FILE", help="write to FILE (readable by you only) instead of the screen")
     exp.add_argument("--reader", default="", metavar="NAME", help="on the server: the reader to export")
     exp.add_argument("--every-sync", action="store_true", help="with --output: write the file again after every sync")
     exp.add_argument("--stop", action="store_true", help="stop writing it after every sync (the file stays)")
-    hook = sub.add_parser("webhook", help="local mode: POST each sync to an address of your own")
+    hook = sub.add_parser("webhook")
     hook.add_argument("url", nargs="?", default="", help="the address, https://...")
     hook.add_argument("--token", action="store_true", help="ask for a Bearer token to send with it")
     hook.add_argument("--test", action="store_true", help="send a test now")
     hook.add_argument("--remove", action="store_true", help="stop sending, and forget the address and the token")
-    tko = sub.add_parser("to-kobo", help="put the books from a folder of yours on the Kobo at every plug-in")
+    tko = sub.add_parser("to-kobo")
     tko.add_argument("folder", nargs="?", default="", help="the folder with the EPUBs")
     tko.add_argument("--yes", action="store_true", help=f"also when more than {tokobo.MANY} books go to the Kobo at once")
     tko.add_argument("--off", action="store_true", help="stop putting books on the Kobo (the ones there stay)")
@@ -282,7 +254,6 @@ def parser() -> argparse.ArgumentParser:
     tko.add_argument("--json", action="store_true", help="as JSON, for the Mac app; too many books are answered, not refused")
     put = sub.add_parser(
         "put",
-        help="put a book on the Kobo that is plugged in, now",
         description="Puts the EPUBs and PDFs you name in the Lastread folder of the Kobo that is plugged in: your own, or one "
         "that is not yours and that this tool otherwise leaves alone. Without a file: what is in that folder.",
     )
@@ -292,7 +263,6 @@ def parser() -> argparse.ArgumentParser:
     put.add_argument("--json", action="store_true", help="as JSON")
     kob = sub.add_parser(
         "kobo",
-        help="which Kobos are yours; one that is not is left alone",
         description="Without a word: the Kobos this computer knows, and the one that is plugged in. "
         "`mine` and `not-mine` answer for the Kobo that is plugged in, or for the one named. "
         "`forget` has a Kobo asked about again at its next plug-in.",
@@ -302,12 +272,12 @@ def parser() -> argparse.ArgumentParser:
         "id", nargs="?", default="", help="the Kobo's name here, as the list shows it (kobo-1a2b3c4d); without it, the one plugged in"
     )
     kob.add_argument("--json", action="store_true", help="as JSON")
-    uni = sub.add_parser("uninstall", help="remove the trigger")
+    uni = sub.add_parser("uninstall")
     uni.add_argument("--purge", action="store_true", help="also remove the state and the upload token")
-    srv = sub.add_parser("serve", help="run the server: the page and the upload endpoint")
+    srv = sub.add_parser("serve")
     srv.add_argument("--host", default="127.0.0.1")
     srv.add_argument("--port", type=int, default=3012)
-    imp = sub.add_parser("import", help="import a KoboReader.sqlite by hand, on the server")
+    imp = sub.add_parser("import")
     imp.add_argument("file")
     imp.add_argument("--reader", required=True)
     imp.add_argument("--device", required=True)
@@ -318,56 +288,28 @@ def parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None, computer=None) -> None:
     a = parser().parse_args(argv)
 
-    if a.cmd == "serve":
-        return _serve(a)
-    if a.cmd == "import":
-        con = kobo_db.open_db(a.file, allow_user_table=a.raw)
-        books = kobo_db.read_books(con)
-        st = state.connect(os.path.join(env("DATA", "/data"), "state.db"))
-        print(json.dumps(state.import_books(st, a.reader, a.device, books, source=os.path.basename(a.file))))
-        return
+    from .computer import config, platform
 
-    from .computer import config
-
+    command = _commands()[a.cmd]
     try:
-        _run(a, computer)
-    except config.Broken as ex:  # a typo in config.toml: said, not a traceback
+        if not command.on_a_computer:
+            return command.run(a)
+        command.run(a, computer or platform.pick())
+    except (config.Broken, platform.Unsupported) as ex:  # a typo in config.toml, for one: said, not a traceback
         sys.exit(f"lastread: {ex}")
 
 
-def _run(a, computer) -> None:
-    if a.cmd == "export":
-        return _export(a)
-    if a.cmd == "page":
-        from .computer import page
+def _import(a) -> None:
+    con = kobo_db.open_db(a.file, allow_user_table=a.raw)
+    books = kobo_db.read_books(con)
+    st = state.connect(os.path.join(env("DATA", "/data"), "state.db"))
+    print(json.dumps(state.import_books(st, a.reader, a.device, books, source=os.path.basename(a.file))))
 
-        return page.serve()
 
-    from .computer import platform
+def _page(a) -> None:
+    from .computer import page
 
-    try:
-        computer = computer or platform.pick()
-    except platform.Unsupported as ex:
-        sys.exit(f"lastread: {ex}")
-    commands = {
-        "setup": _setup,
-        "sync": _sync,
-        "status": _status,
-        "doctor": _doctor,
-        "history": _history,
-        "settings": _settings,
-        "update": _update,
-        "books": _books_list,
-        "book": _book,
-        "open": _open,
-        "uninstall": _uninstall,
-        "token": _token,
-        "webhook": _webhook,
-        "to-kobo": _to_kobo,
-        "kobo": _kobo,
-        "put": _put,
-    }
-    commands[a.cmd](a, computer)
+    page.serve()
 
 
 def _serve(a) -> None:
@@ -1608,6 +1550,53 @@ def _uninstall(a, computer) -> None:
     else:
         rows.append(Row(NOTE, "", f"State and tokens kept ({config.state_dir()}).", "`lastread uninstall --purge` removes them."))
     term.Screen.of().rows(rows, label_width=0)
+
+
+# ---------- the commands ----------
+class Command(NamedTuple):
+    name: str
+    run: Callable[..., None]  # (a, computer), or (a) when not on_a_computer
+    says: str = ""  # its line on the first page; "" = not there
+    on_a_computer: bool = True  # it needs to know what computer this is: the Kobo, the trigger, the secrets
+
+
+COMMANDS = (
+    (
+        "On the computer you plug the Kobo into",
+        (
+            Command("setup", _setup, "Make this computer sync a plugged-in Kobo"),
+            Command("token", _token, "Connect to Hardcover (when everything runs on this computer)"),
+            Command("sync", _sync, "One sync now"),
+            Command("status", _status, "What is set up, and what it sees"),
+            Command("doctor", _doctor, "Check everything a sync depends on; changes nothing"),
+            Command("history", _history, "The last syncs, and what each did"),
+            Command("settings", _settings, "This computer's settings; --set NAME=VALUE changes one"),
+            Command("update", _update),
+            Command("books", _books_list, "Your books, and what the next sync does with each"),
+            Command("book", _book, "One book, and changing how it syncs"),
+            Command("open", _open, "Open the page with your books"),
+            Command("page", _page, on_a_computer=False),  # what `open` starts in local mode
+            Command("export", _export, "Your reading as JSON, for a database of your own", on_a_computer=False),
+            Command("webhook", _webhook, "POST each sync to an address of your own"),
+            Command("to-kobo", _to_kobo, "Put the books from a folder of yours on the Kobo"),
+            Command("put", _put, "Put a book on the Kobo that is plugged in, now; also on one that is not yours"),
+            Command("kobo", _kobo, "Which Kobos are yours; one that is not is left alone"),
+            Command("uninstall", _uninstall, "Remove the trigger"),
+        ),
+    ),
+    (
+        "On a server",
+        (
+            Command("serve", _serve, "Run the server: the page and the upload endpoint", on_a_computer=False),
+            Command("import", _import, "Import a KoboReader.sqlite by hand", on_a_computer=False),
+            Command("export", _export, "A reader's reading as JSON (--reader NAME)", on_a_computer=False),
+        ),
+    ),
+)
+
+
+def _commands() -> dict[str, Command]:
+    return {c.name: c for _, commands in COMMANDS for c in commands}
 
 
 if __name__ == "__main__":
