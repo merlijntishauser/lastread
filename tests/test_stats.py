@@ -1,4 +1,6 @@
-from lastread.engine import kobo_db, state
+import pytest
+
+from lastread.engine import export, kobo_db, state
 from lastread.server.stats import stats
 from tests.test_core import make_kobo
 
@@ -55,3 +57,25 @@ def test_finished_this_year_counts_synced_books_only(tmp_path):
     state.import_books(st, "alice", "kobo1", kobo_db.read_books(kobo_db.open_db(str(k))))
     state.set_mode(st, "alice", ["a", "b"], "on")
     assert stats(st, "alice", today="2026-09-30")["finished_this_year"] == 1  # c is off, b is 2025
+
+
+@pytest.mark.parametrize("said", ["dnf", "want", "finished"])
+def test_the_book_being_read_is_not_one_you_put_down(tmp_path, said):
+    """The Kobo goes on calling it the book being read: its State says otherwise.
+    The same choice for the dashboard's numbers and for the webhook."""
+    st = state.connect(str(tmp_path / "state.db"))
+    k = tmp_path / "a.sqlite"
+    before = ("before", "Title before", "Author", "999", 40, 1, "2026-09-29T08:00:00Z", 600, "")
+    make_kobo(k, [before, book("down", 600)], [("before", "2026-09-04T09:00:00"), ("down", "2026-09-05T09:00:00")])
+    state.import_books(st, "alice", "kobo1", kobo_db.read_books(kobo_db.open_db(str(k))))
+
+    def current():
+        return stats(st, "alice", today="2026-09-30")["current_title"], (export.current(st, "alice") or {}).get("title")
+
+    assert current() == ("Title down", "Title down")  # read last
+    state.set_state(st, "alice", "down", said)
+    assert current() == ("Title before", "Title before")
+    state.set_state(st, "alice", "before", said)
+    assert current() == (None, None)
+    state.set_state(st, "alice", "down", "kobo")
+    assert current() == ("Title down", "Title down")

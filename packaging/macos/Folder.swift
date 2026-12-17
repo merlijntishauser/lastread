@@ -60,7 +60,7 @@ extension WindowModel {
             putSaid = ""
         }
         DispatchQueue.global(qos: .userInitiated).async {
-            let args = ["put"] + remove.flatMap { ["--remove", $0] } + (eject ? ["--eject"] : []) + ["--json", "--"] + files
+            let args = ["put"] + remove.map { "--remove=\($0)" } + (eject ? ["--eject"] : []) + ["--json", "--"] + files
             let found = answer(PutAnswer.self, args)
             DispatchQueue.main.async {
                 if change { self.putting = false }
@@ -468,7 +468,7 @@ struct FolderCollection: View {
             name = found.collectionName
             return
         }
-        DispatchQueue.main.async { model.loadFolder(["--name", new]) }
+        DispatchQueue.main.async { model.loadFolder(["--name=\(new)"]) }
     }
 }
 

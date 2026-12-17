@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 
-from ..engine import state
+from ..engine import export, state
 from ..engine.plan import desired
 
 
@@ -28,12 +28,7 @@ def stats(con, reader: str, today: str | None = None) -> dict:
         )
 
     week_start = (d - timedelta(days=d.weekday())).isoformat()
-    cur = con.execute(
-        """select title, author, percent, last_read from book
-           where reader=? and first_event!='' and status=1 and coalesce(finished_at,'')=''
-           order by last_read desc limit 1""",
-        (reader,),
-    ).fetchone()
+    cur = export.being_read(con, reader)
     finished_year = 0
     for r in con.execute("select * from reader_book where reader=? and (mode='on' or (mode='auto' and history=0))", (reader,)):
         w = desired(r)

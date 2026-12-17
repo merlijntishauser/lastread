@@ -126,8 +126,10 @@ def test_finished_rule_and_state_override(tmp_path):
     # Pin an unfinished book as finished with a date.
     state.set_state(st, "robin", "mine", "finished", "2026-09-30")
     assert action(get("mine")) == "mark Read, finished 2026-09-30"
-    with pytest.raises(ValueError):
-        state.set_state(st, "robin", "mine", "finished", "30-09-2026")
+    for not_a_day in ("30-09-2026", "abcd-ef-gh", "2026-02-30", "2026-13-01", "2026-1-011", "20260930"):
+        with pytest.raises(ValueError, match="date must be YYYY-MM-DD"):
+            state.set_state(st, "robin", "mine", "finished", not_a_day)
+    assert get("mine")["state_date"] == "2026-09-30"  # as it was
     with pytest.raises(ValueError):
         state.set_state(st, "robin", "mine", "done")
 

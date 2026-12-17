@@ -3,12 +3,14 @@ the trigger, a Mac keeps one trigger, and the app looks for a newer
 version once a day. The wrapper itself only runs on a Mac; what it and the
 tool must agree on is checked here against its files."""
 
+import argparse
 import fcntl
 import io
 import json
 import os
 import pathlib
 import plistlib
+import re
 
 import pytest
 
@@ -292,16 +294,16 @@ def test_the_wrapper_and_the_tool_use_the_same_names():
         '"history", "--json"',
         '"books", "--json"',
         '"books", "--covers", "--json"',
-        '"open", "--book"',
+        '"open", "--book=\\(id)"',
         '"token", "--json"',
         '"token", "--paste", "--json"',
         '"settings", "--set", "live=true", "--json"',
         '["book", id]',
         '"--large-cover", "--json"',
-        '"--sync", sync, "--filter", filter',
+        '"--sync", sync, "--filter=\\(filter)", "--search=\\(words)"',
         '"--expect"',
         '"setup", "--local"',
-        '"setup", "--server"',
+        '"setup", "--server=\\(',
         '"open"',
         '["to-kobo"] + args + ["--json"]',
         '[folder, "--yes"]',
@@ -389,6 +391,49 @@ def test_the_updates_disk_image_is_checked_before_it_is_opened():
     before it is known to be this project's own."""
     put = (MACOS / "Update.swift").read_text().split("private static func put(")[1].split("\n    }\n")[0]
     assert "signedImage(" in put and put.index("signedImage(") < put.index('"attach"')
+
+
+def test_an_update_that_stops_leaves_no_copy_of_the_app_behind():
+    """The new app is copied next to this one before it is checked again and
+    swapped in: each way out after that, a refusal too, takes the copy along."""
+    put = (MACOS / "Update.swift").read_text().split("private static func put(")[1].split("\n    }\n")[0]
+    made, gone = put.index("itemReplacementDirectory"), put.index("defer { try? FileManager.default.removeItem(at: staging) }")
+    assert made < gone < put.index('"/usr/bin/ditto"')
+    assert "throw" not in put[made:gone] and "return" not in put[made:gone]
+
+
+def test_words_that_begin_with_a_dash_reach_the_tool():
+    """A search, a collection's name or a file can begin with "-". As an
+    argument of its own the tool takes that for an option and refuses the whole
+    command; joined to its option with "=" it is what it is. So the app joins
+    each value that is not one of a fixed list."""
+    sub = next(a for a in cli.parser()._actions if isinstance(a, argparse._SubParsersAction))
+    free = {
+        name
+        for command in sub.choices.values()
+        for a in command._actions
+        if a.option_strings and a.nargs is None and not a.choices and a.type is None
+        for name in a.option_strings
+    }
+    assert {"--search", "--name", "--remove", "--server", "--output"} <= free and "--sync" not in free
+    apart = re.compile(r'"(--[a-z-]+)", (?!")')  # an option, then a value the app works out
+    found = [
+        f"{p.name}:{n}: {name}"
+        for p in sorted(MACOS.glob("*.swift"))
+        for n, line in enumerate(p.read_text().splitlines(), 1)
+        for name in apart.findall(line)
+        if name in free
+    ]
+    assert found == []
+
+
+@pytest.mark.parametrize("words", ["-x", "--json", "a=b", "-"])
+def test_the_tool_takes_such_words_joined_to_their_option(words):
+    read = cli.parser().parse_args
+    assert read(["books", "--sync", "on", f"--search={words}", "--expect", "3", "--json"]).search == words
+    assert read(["book", "an-id", f"--search={words}", "--json"]).search == words
+    assert read(["to-kobo", f"--name={words}", "--json"]).name == words
+    assert read(["put", f"--remove={words}", "--json", "--", words]).remove == [words]
 
 
 def test_open_on_hardcover_opens_a_web_page_and_nothing_else():

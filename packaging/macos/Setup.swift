@@ -36,7 +36,7 @@ extension WindowModel {
             return
         }
         setupRun = SetupRun(mode: mode, server: server)
-        let args = mode == "local" ? ["setup", "--local"] : ["setup", "--server", server]
+        let args = mode == "local" ? ["setup", "--local"] : ["setup", "--server=\(server)"]
         DispatchQueue.global(qos: .userInitiated).async {
             let (ok, output) = tool(args)
             var hash = ""

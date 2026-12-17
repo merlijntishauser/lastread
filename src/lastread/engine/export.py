@@ -124,14 +124,20 @@ def before(con: sqlite3.Connection, reader: str, device: str) -> dict | None:
     return _seen(con, reader, device)
 
 
-def current(con: sqlite3.Connection, reader: str) -> dict | None:
-    """The book being read: opened on this reader's own Kobo, marked reading,
-    not finished, read last. The same choice as the stats summary."""
-    r = con.execute(
+def being_read(con: sqlite3.Connection, reader: str) -> sqlite3.Row | None:
+    """The book being read, for the summary and the webhook: opened on this
+    reader's own Kobo, marked reading, not finished, read last. Not one whose
+    State says it was put down or finished: the Kobo goes on marking it reading."""
+    return con.execute(
         """select * from book where reader=? and first_event!='' and status=1 and coalesce(finished_at,'')=''
-           order by last_read desc limit 1""",
+           and state not in ('want', 'dnf', 'finished') order by last_read desc limit 1""",
         (reader,),
     ).fetchone()
+
+
+def current(con: sqlite3.Connection, reader: str) -> dict | None:
+    """The book being read, as the export has it."""
+    r = being_read(con, reader)
     return _book(r) if r else None
 
 

@@ -46,6 +46,22 @@ minor version may change behaviour; the notes will say so.
   as in order.
 - **Disconnect from Hardcover also holds while a sync is renewing the
   connection.** The renewed connection was kept after it.
+- **The book being read is no longer one you put down.** The numbers for a
+  dashboard and the webhook went on giving a book you had set to *Did not
+  finish*, *Want to read* or *Finished*, for as long as the Kobo marked it
+  as being read.
+- **A file on the Kobo that cannot be read no longer holds up the folder.**
+  When it had the name and size of a book in your folder, none of the
+  books after it went on the Kobo.
+- **A book that was refused and then went on the Kobo stays listed as
+  there.** The folder's list, read at the same moment, could put the older
+  refusal back.
+- **A date that is no day is refused** for a State: `2026-02-30` was taken.
+- **Mac app: a search or a collection's name may begin with a dash.** The
+  tool took it for an option, and *Set all*, *Search Hardcover* or the new
+  name failed.
+- **Mac app: an update that stops leaves no copy of the app behind**, as it
+  did when a sync was running.
 - **Mac app: a Sync or State you just set no longer jumps back.** A list
   of books the app had asked for before the change, or that came while it
   was being made, was drawn over it. That list is now left out, and a

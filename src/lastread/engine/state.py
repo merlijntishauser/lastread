@@ -396,6 +396,14 @@ def set_mode(con: sqlite3.Connection, reader: str, content_ids: list[str], mode:
     return n
 
 
+def _a_day(text: str) -> bool:
+    """Whether this is a day of the calendar, written YYYY-MM-DD and no other way."""
+    try:
+        return datetime.strptime(text, "%Y-%m-%d").strftime("%Y-%m-%d") == text
+    except ValueError:
+        return False
+
+
 def set_state(con: sqlite3.Connection, reader: str, content_id: str, st: str, date: str = "") -> int:
     """The State of this book, on every Kobo it is on (PER_BOOK).
 
@@ -408,7 +416,7 @@ def set_state(con: sqlite3.Connection, reader: str, content_id: str, st: str, da
     before. Given again for the State as it is now, the same day is taken."""
     if st not in STATES:
         raise ValueError(f"state must be one of {STATES}")
-    if date and not (len(date) == 10 and date[4] == "-" and date[7] == "-"):
+    if date and not _a_day(date):
         raise ValueError("date must be YYYY-MM-DD")
     was = con.execute("select state, state_date from book where reader=? and content_id=? limit 1", (reader, content_id)).fetchone()
     if date and was and (was["state"] or "kobo") != st and date == was["state_date"]:

@@ -533,8 +533,15 @@ def _on_the_kobo(mount: str) -> dict[tuple[str, int], list[str]]:
 
 
 def _same(path: str, sha: str, candidates: list[str]) -> str:
-    """The one of candidates that is this book, "" for none."""
-    return next((c for c in candidates if _sha256(c) == sha), "")
+    """The one of candidates that is this book, "" for none. One that cannot
+    be read on the Kobo is not taken for it, and does not stop the others."""
+    for c in candidates:
+        try:
+            if _sha256(c) == sha:
+                return c
+        except OSError as ex:
+            log.warning("a book on the Kobo could not be read: %s", ex.strerror or ex)
+    return ""
 
 
 class Unread(Exception):
@@ -595,6 +602,13 @@ def _again(given: dict) -> bool:
     return given.get("refused") == NOT_AN_EPUB
 
 
+def _word(given: dict) -> tuple[bool, str]:
+    """Which of two records of one book on one Kobo stands: the one put there
+    over a refusal, since a book that went is never refused afterwards; then
+    the later one."""
+    return not given.get("refused"), given.get("at", "")
+
+
 def _where(given: dict) -> str:
     """Where on the Kobo a book went, from its root; "" for one that was
     found there before this was remembered."""
@@ -636,8 +650,9 @@ def _keep(state_dir: str, remembered: dict) -> None:
 
     Readers (the list, the app) keep the hashes too, so a sync and a
     reader can write at the same time. Under a lock, the file is read
-    again and merged: what was put on a Kobo is only ever added, so a
-    reader that loaded before a sync's write cannot take it away.
+    again and merged: what was put on a Kobo is only ever added, and of two
+    records of a book the later word stands (_word), so a reader that loaded
+    before a sync's write cannot take it away or put its older one over it.
     `remembered` is brought up to the merge in place."""
     os.makedirs(state_dir, exist_ok=True)
     path = os.path.join(state_dir, REMEMBERED)
@@ -647,7 +662,8 @@ def _keep(state_dir: str, remembered: dict) -> None:
         for device, theirs in there["kobos"].items():
             mine = remembered["kobos"].setdefault(device, {})
             for sha, given in theirs.items():
-                mine.setdefault(sha, given)
+                if sha not in mine or _word(given) > _word(mine[sha]):
+                    mine[sha] = given
         for p, kept in there["files"].items():
             remembered["files"].setdefault(p, kept)
         remembered["files"] = {p: v for p, v in remembered["files"].items() if os.path.exists(p)}

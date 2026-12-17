@@ -334,6 +334,62 @@ def test_a_list_read_before_a_sync_cannot_take_away_what_the_sync_put(plugged, h
     assert runner.sync(mac, cfg).message == "" and on_kobo(home) == ["One.epub"]
 
 
+def test_a_list_read_before_a_sync_cannot_bring_back_a_refusal(plugged, home):
+    """A book refused as not an EPUB is looked at again, and put once it can be
+    read: the refusal someone still had in hand is then the older word."""
+    mac, books, cfg, _ = plugged
+    a_book(books / "One.epub", "One")
+    folder, device = tokobo_state(home), kobo_db.device(mount(home)).name
+    sha = tokobo._sha256(str(books / "One.epub"))
+    refused = {"name": "One.epub", "at": "2026-12-01T08:00:00Z", "refused": tokobo.NOT_AN_EPUB}
+    tokobo._keep(folder, {"kobos": {device: {sha: refused}}, "files": {}})
+    stale = tokobo._remembered(folder)  # the app's list, loaded just before the sync wrote
+    assert stale["kobos"][device][sha] == refused
+    assert runner.sync(mac, cfg).message == "1 book put on the Kobo. Eject before unplugging."
+    tokobo._keep(folder, stale)  # and written back after it
+    given = tokobo._remembered(folder)["kobos"][device][sha]
+    assert given["name"] == "One.epub" and "refused" not in given
+    assert stale["kobos"][device][sha] == given  # brought up to it in place
+    os.unlink(os.path.join(mount(home), tokobo.FOLDER, "One.epub"))  # deleted on the Kobo: it stays deleted
+    assert runner.sync(mac, cfg).message == "" and on_kobo(home) == []
+
+
+@pytest.mark.parametrize("first", ["the older", "the newer"])
+def test_of_two_records_of_a_book_the_newer_is_kept_and_one_put_beats_a_refusal(tmp_path, first):
+    def kept(older, newer):
+        folder = tmp_path / str(len(os.listdir(tmp_path)))
+        for given in (older, newer) if first == "the older" else (newer, older):
+            tokobo._keep(str(folder), {"kobos": {"kobo1": {"sha": given}}, "files": {}})
+        return tokobo._remembered(str(folder))["kobos"]["kobo1"]["sha"]
+
+    one = {"name": "One.epub", "at": "2026-12-01T08:00:00Z", "refused": tokobo.NOT_AN_EPUB}
+    two = {"name": "One.epub", "at": "2026-12-02T08:00:00Z", "refused": "File name too long"}
+    assert kept(one, two) == two
+    put = {"name": "One.epub", "at": "2026-11-30T08:00:00Z"}  # by a clock that was set back in between
+    assert kept(one, put) == put
+
+
+def test_a_file_on_the_kobo_that_cannot_be_read_does_not_stop_the_folder(plugged, home, monkeypatch):
+    """Of the same name and size as a book of the folder, it is read to see
+    whether it is that book. It cannot be told, so it is not taken for it."""
+    mac, books, cfg, _ = plugged
+    a_book(books / "One.epub", "One")
+    a_book(books / "Two.epub", "Two")
+    there = os.path.join(mount(home), "One.epub")
+    shutil.copyfile(books / "One.epub", there)
+    real = tokobo._sha256
+
+    def a_bad_spot(path):
+        if path == there:
+            raise OSError(5, "Input/output error")
+        return real(path)
+
+    monkeypatch.setattr(tokobo, "_sha256", a_bad_spot)
+    assert runner.sync(mac, cfg).message == "2 books put on the Kobo. Eject before unplugging."
+    assert on_kobo(home) == ["One.epub", "Two.epub"]
+    assert runner.sync(mac, cfg).message == ""
+
+
 def test_a_book_still_being_written_waits_until_it_has_settled(plugged, home, monkeypatch):
     mac, books, cfg, _ = plugged
     book = a_book(books / "One.epub", "One")

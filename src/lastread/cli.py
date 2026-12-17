@@ -201,7 +201,8 @@ class _Parser(argparse.ArgumentParser):
         return "".join(out)
 
 
-def main(argv: list[str] | None = None, computer=None) -> None:
+def parser() -> argparse.ArgumentParser:
+    """Every command and its options."""
     p = _Parser(prog="lastread")
     p.add_argument("--version", action="version", version=f"lastread {__version__}")
     sub = p.add_subparsers(
@@ -311,7 +312,11 @@ def main(argv: list[str] | None = None, computer=None) -> None:
     imp.add_argument("--reader", required=True)
     imp.add_argument("--device", required=True)
     imp.add_argument("--raw", action="store_true", help="allow the user table (it is never read)")
-    a = p.parse_args(argv)
+    return p
+
+
+def main(argv: list[str] | None = None, computer=None) -> None:
+    a = parser().parse_args(argv)
 
     if a.cmd == "serve":
         return _serve(a)

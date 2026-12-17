@@ -73,7 +73,8 @@ extension WindowModel {
 
     /// Set all: Sync for every book the search and filter show, while that is still as many.
     func setAll(_ sync: String) {
-        let args = ["books", "--sync", sync, "--filter", filter, "--search", search.trimmingCharacters(in: .whitespaces)]
+        let words = search.trimmingCharacters(in: .whitespaces)
+        let args = ["books", "--sync", sync, "--filter=\(filter)", "--search=\(words)"]  // joined: words can begin with "-"
         let expect = ["--expect", String(shownBooks.count), "--json"]
         turns.began()
         DispatchQueue.global(qos: .userInitiated).async {
@@ -558,7 +559,7 @@ func pageName(mode: String, server: String, short: Bool = false) -> String {
 
 /// The page, at this book: for what the app does not change.
 func openAt(_ id: String) {
-    DispatchQueue.global(qos: .userInitiated).async { _ = tool(["open", "--book", id]) }
+    DispatchQueue.global(qos: .userInitiated).async { _ = tool(["open", "--book=\(id)"]) }
 }
 
 /// The page, at its start; off the window's thread, as the tool takes a moment to start.
@@ -797,7 +798,7 @@ struct DetailsPane: View {
                         if !c.author.isEmpty { Text(c.author).font(.caption).foregroundStyle(Pencil.graphite) }
                     }
                     Spacer(minLength: 6)
-                    Button("Use") { model.change(book.id, ["--pick", String(c.id)]) }.controlSize(.small)
+                    Button("Use") { model.change(book.id, ["--pick=\(c.id)"]) }.controlSize(.small)
                 }
             }
             HStack {
@@ -810,7 +811,7 @@ struct DetailsPane: View {
 
     private func look() {
         let q = looking.trimmingCharacters(in: .whitespaces)
-        if !q.isEmpty { model.change(book.id, ["--search", q]) }
+        if !q.isEmpty { model.change(book.id, ["--search=\(q)"]) }
     }
 
     private func day(_ text: String) -> Date? {
@@ -827,7 +828,7 @@ struct DetailsPane: View {
         let text = write.string(from: date)
         guard text != book.stateDate else { return }  // the same day again, as a redraw may set it: no change
         let (id, state) = (book.id, book.state)
-        DispatchQueue.main.async { model.change(id, ["--state", state, "--date", text]) { $0.stateDate = text } }
+        DispatchQueue.main.async { model.change(id, ["--state", state, "--date=\(text)"]) { $0.stateDate = text } }
     }
 
     @ViewBuilder private func pairs(_ title: String, _ pairs: [[String]]) -> some View {

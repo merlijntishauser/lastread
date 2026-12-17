@@ -271,7 +271,7 @@ struct WhereSection: View {
         let wanted = address.trimmingCharacters(in: .whitespacesAndNewlines)
         let local = choice == "local"
         guard model.allowed(local ? "run setup --local" : "ask \(wanted) whether it answers, then run setup --server") else { return }
-        let args = local ? ["setup", "--local"] : ["setup", "--server", wanted, "--check"]
+        let args = local ? ["setup", "--local"] : ["setup", "--server=\(wanted)", "--check"]
         model.change(args, done: local ? "Now on this computer" : "Now with the server")
     }
 }
@@ -451,7 +451,7 @@ struct ExportSection: View {
         panel.accessoryView = again
         let chosen = { (response: NSApplication.ModalResponse) in
             guard response == .OK, let file = panel.url else { return }
-            var args = ["export", "--output", file.path]
+            var args = ["export", "--output=\(file.path)"]
             if again.state == .on { args.append("--every-sync") }
             model.change(args, done: "Exported")
         }

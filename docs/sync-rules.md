@@ -511,12 +511,14 @@ any other you put on it yourself (M10).
   refuses for itself is said once, and the books after it still go. A file
   this computer cannot read (a link to a file that is gone, one taken out
   of the folder halfway) is left out and the others still go: the folder's
-  list says why, and it is never taken for a Kobo that was unplugged.
+  list says why, and it is never taken for a Kobo that was unplugged. A
+  file on the Kobo that cannot be read does not stop the folder either.
   Tests: `tests/test_tokobo.py::test_a_copy_is_whole_or_not_there_also_when_the_kobo_is_pulled_out`,
   `tests/test_tokobo.py::test_a_long_name_goes_and_a_book_the_kobo_will_not_take_is_said_once`,
   `tests/test_tokobo.py::test_a_kobo_that_refuses_every_copy_keeps_the_books_for_next_time`,
   `tests/test_tokobo.py::test_a_file_this_computer_cannot_read_does_not_stop_the_other_books`,
-  `tests/test_tokobo.py::test_a_file_gone_from_the_folder_halfway_is_not_the_kobo_unplugged`
+  `tests/test_tokobo.py::test_a_file_gone_from_the_folder_halfway_is_not_the_kobo_unplugged`,
+  `tests/test_tokobo.py::test_a_file_on_the_kobo_that_cannot_be_read_does_not_stop_the_folder`
 - **P9** A file this computer cannot open is not taken for a broken book
   or one with DRM. It is said, with why, and tried again at the next
   plug-in: on a Mac that is a file macOS keeps in iCloud and not on the

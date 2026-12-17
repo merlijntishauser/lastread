@@ -126,6 +126,7 @@ final class Updater: NSObject, ObservableObject, URLSessionDownloadDelegate, NSW
         try check(new, version: version)
         let here = Bundle.main.bundleURL
         let staging = try FileManager.default.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: here, create: true)
+        defer { try? FileManager.default.removeItem(at: staging) }  // also after a refusal: the copy is a whole app
         let staged = staging.appendingPathComponent(here.lastPathComponent)
         guard run("/usr/bin/ditto", [new.path, staged.path]) else { throw Refusal(said: "The new version could not be copied.") }
         try check(staged, version: version)  // what is installed is the copy: checked as itself
