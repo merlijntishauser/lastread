@@ -426,11 +426,12 @@ def row_json(con, reader, cid, back: str = "", with_details: bool = False):
     if row is None:
         return {"syncs": False, "action": "", "book": "", "status": '<div class="act"></div>', "hc": ""}
     status = booklist.hc_status(row, live_for(reader), quiet_for(con, reader))
+    next_sync = action(row)
     d = {
         "marked": marked_line(con, reader, live_for(reader)),
         "on": sum(1 for r in con.execute("select mode, history from reader_book where reader=?", (reader,)) if state.syncs(r)),
         "syncs": state.syncs(row),
-        "action": action(row),
+        "action": next_sync.text if next_sync else "",
         "book": book_cell(row),
         "status": status_html(status),
         "hc": hc_cell(row, back, status),

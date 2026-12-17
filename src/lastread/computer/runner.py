@@ -589,7 +589,7 @@ def finished_books(books: list[dict], state_dir: str) -> list[dict]:
     return [
         {"title": b["title"], "cover": covers.own_path(state_dir, b["id"]) or covers.cover_path(state_dir, b["image_id"]) or ""}
         for b in books
-        if b["went"] == "sent" and b["what"].startswith("mark Read")
+        if b["went"] == "sent" and b["kind"] == "read"
     ]
 
 

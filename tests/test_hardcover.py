@@ -5,8 +5,8 @@ import sqlite3
 import pytest
 
 from lastread.engine import hardcover, job, kobo_db, state
-from lastread.engine.plan import action, desired
-from tests.test_core import OLD, make_kobo
+from lastread.engine.plan import desired
+from tests.test_core import OLD, make_kobo, words
 
 
 class FakeHC:
@@ -290,7 +290,7 @@ def test_read_on_hardcover_becomes_a_pinned_finished_state(tmp_path):
     r = run(tmp_path, fake)
     got = row(st, "rd")
     assert r["adopted"] == 1 and got["state"] == "finished" and got["state_date"] == "2026-10-02"
-    assert fake.calls == [] and action(got) == ""  # nothing is sent back
+    assert fake.calls == [] and words(got) == ""  # nothing is sent back
     # Later Kobo progress does not undo it.
     st.execute("update book set percent=80 where content_id='rd'")
     st.commit()
@@ -438,7 +438,7 @@ def test_changed_finish_date_on_the_page_is_sent(tmp_path):
     fake = FakeHC(isbn=OLD_ED)
     run(tmp_path, fake)
     state.set_state(st, "alice", "old", "finished", "2022-02-02")
-    assert action(row(st, "old")) == "set the finish date to 2022-02-02"
+    assert words(row(st, "old")) == "set the finish date to 2022-02-02"
     run(tmp_path, fake)
     assert list(fake.books.values())[0]["user_book_reads"][0]["finished_at"] == "2022-02-02"
 

@@ -45,6 +45,24 @@ def test_set_all_takes_the_books_the_filter_counts(tmp_path):
     assert [k for _, keys in booklist.FILTER_GROUPS for k in keys] == list(booklist.FILTERS)  # every filter has its place
 
 
+def test_the_correction_shows_only_what_changes(tmp_path):
+    st = shelf(tmp_path)
+
+    def mine(**kw):
+        st.execute("update book set " + ", ".join(f"{k}=?" for k in kw) + " where content_id='mine'", list(kw.values()))
+        st.commit()
+        r = st.execute("select * from reader_book where content_id='mine'").fetchone()
+        return booklist.hc_status(r, True, {}), booklist.correction(r)
+
+    sent = '{"user_book_id": 7, "status": "reading", "progress": 4, "edition_id": 5}'
+    assert mine(last_sent=sent, hc_edition_id=5) == (("next", "Next sync: progress 4% to 10%"), ("Currently reading,", "4%", "10%"))
+    assert mine(percent=4) == (("ok", "Up to date on Hardcover"), None)
+    # Only the edition changes: the shelf's words stay, so there is nothing to strike out.
+    assert mine(hc_edition_id=6, hc_format="Ebook") == (("next", "Next sync: set the edition (Ebook)"), None)
+    assert mine(hc_book_id=None, hc_how="none") == (("warn", "Needs a Hardcover match"), None)
+    assert mine(hc_how=None) == (("next", "Match pending until the next sync"), None)
+
+
 def test_reading_shows_the_books_you_are_reading_not_the_ones_you_put_down(tmp_path):
     st = shelf(tmp_path)
 

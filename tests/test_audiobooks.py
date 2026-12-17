@@ -8,8 +8,7 @@ import sqlite3
 
 from lastread import booklist
 from lastread.engine import hardcover, kobo_db, plan, state
-from lastread.engine.plan import action
-from tests.test_core import MINE, OLD, make_kobo
+from tests.test_core import MINE, OLD, make_kobo, words
 from tests.test_hardcover import FakeHC, row, run, sent
 
 LATER = "2099-01-01T09:00:00"  # opened on this Kobo after its first import
@@ -104,7 +103,7 @@ def test_an_audiobook_gets_its_status_and_dates_and_no_progress(tmp_path):
     assert plan.desired(row(st, "aud")) == {"status": "reading", "progress": None, "started": today}
     fake = FakeHC(isbn=BY_ISBN)
     assert run(tmp_path, fake, live=False)["planned"] == 1
-    assert action(row(st, "aud")) == f"mark Currently reading, started {today}"  # no percentage: none is sent
+    assert words(row(st, "aud")) == f"mark Currently reading, started {today}"  # no percentage: none is sent
     assert run(tmp_path, fake)["sent"] == 1
     ub = sent(st, "aud")["user_book_id"]
     assert fake.books[ub]["status_id"] == 2 and fake.books[ub]["edition_id"] == 11
@@ -114,12 +113,12 @@ def test_an_audiobook_gets_its_status_and_dates_and_no_progress(tmp_path):
     # Listened on: nothing to send.
     fake.calls.clear()
     imported(tmp_path, [OLD, ("aud", *HEARD[1:4], 40, 1, "2026-11-05T10:00:00Z", 0)], [("aud", LATER)], name="3.sqlite")
-    assert row(st, "aud")["percent"] == 40 and action(row(st, "aud")) == ""
+    assert row(st, "aud")["percent"] == 40 and words(row(st, "aud")) == ""
     assert run(tmp_path, fake)["sent"] == 0 and fake.calls == []
     # Finished: Read, on the Kobo's date.
     done = ("aud", *HEARD[1:4], 100, 2, "2026-11-10T10:00:00Z", 0, "2026-11-10T10:00:00Z")
     imported(tmp_path, [OLD, done], [("aud", LATER)], name="4.sqlite")
-    assert action(row(st, "aud")) == "mark Read, finished 2026-11-10"
+    assert words(row(st, "aud")) == "mark Read, finished 2026-11-10"
     assert run(tmp_path, fake)["sent"] == 1
     assert fake.books[ub]["status_id"] == 3 and fake.books[ub]["user_book_reads"][-1]["finished_at"] == "2026-11-10"
     assert all("progress_pages" not in c[2] for c in fake.calls if c[0] == "update_read")
@@ -132,7 +131,7 @@ def test_a_reread_of_an_audiobook_has_no_progress_either(tmp_path):
     assert plan.desired(row(st, "aud")) == {"status": "reading", "progress": None, "reread": True}
     st.execute("update book set hc_how='isbn', hc_book_id=90 where content_id='aud'")
     st.commit()
-    assert action(row(st, "aud")) == "start a re-read"
+    assert words(row(st, "aud")) == "start a re-read"
 
 
 # ---------- the edition ----------

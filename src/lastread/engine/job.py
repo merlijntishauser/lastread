@@ -60,7 +60,8 @@ def run(db_path: str, reader: str, live: bool, client: hardcover.Client | None =
                 "title": r["hc_title"] or r["title"],
                 "percent": r["percent"],
                 "finished": desired(r)["status"] == "read",
-                "what": what,
+                "kind": what.kind,
+                "what": what.text,
                 "went": went,
                 "error": error,
             }
@@ -132,12 +133,12 @@ def run(db_path: str, reader: str, live: bool, client: hardcover.Client | None =
                 r = con.execute(
                     "select * from book where reader=? and device=? and content_id=?", (reader, planned["device"], planned["content_id"])
                 ).fetchone()
-                what = action(r) if r is not None and state.syncs(r) and r["hc_book_id"] else ""
+                what = action(r) if r is not None and state.syncs(r) and r["hc_book_id"] else None
                 if not what:
                     continue
                 if not live:
                     counts["planned"] += 1
-                    log.debug("would send %r: %s", r["title"], what)
+                    log.debug("would send %r: %s", r["title"], what.text)
                     about(r, what, "planned")
                     continue
                 try:
@@ -147,7 +148,7 @@ def run(db_path: str, reader: str, live: bool, client: hardcover.Client | None =
                     state.record_sent(con, reader, r, json.dumps(new))
                     con.execute("update book set hc_error=null where reader=? and content_id=?", (reader, r["content_id"]))
                     counts["sent"] += 1
-                    log.debug("sent %r: %s", r["title"], what)
+                    log.debug("sent %r: %s", r["title"], what.text)
                     about(r, what, "sent")
                 except hardcover.HardcoverError as e:
                     if e.stops_the_run:  # no token, no connection, too many requests: the next book would hear the same

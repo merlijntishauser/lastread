@@ -4,8 +4,7 @@ list of all rules; each one there names the test that pins it."""
 import pytest
 
 from lastread.engine import hardcover, job, kobo_db, plan, state
-from lastread.engine.plan import action
-from tests.test_core import FAMILY, MINE, OLD, UNTOUCHED, make_kobo
+from tests.test_core import FAMILY, MINE, OLD, UNTOUCHED, make_kobo, words
 from tests.test_hardcover import BLIND, OLD_ED, READING, FakeHC, row, run, sent, setup
 
 MINE_HIT = {"Mine": [{"book_id": 81, "title": "Mine Now", "authors": ["C"], "pages": 100, "slug": "m"}]}  # what a search for MINE finds
@@ -148,7 +147,7 @@ def test_an_unmatched_book_is_never_sent(tmp_path):
     fake = FakeHC()  # Hardcover knows nothing like it
     r = run(tmp_path, fake)
     assert (r["sent"], r["uncertain"]) == (0, 1) and fake.calls == [] and row(st, "rd")["hc_how"] == "none"
-    assert action(row(st, "rd")) == "needs a Hardcover match"
+    assert words(row(st, "rd")) == "needs a Hardcover match"
     assert run(tmp_path, fake)["uncertain"] == 0 and fake.calls == []  # asked once; it waits for the reader
 
 
@@ -160,7 +159,7 @@ def test_progress_is_the_kobos_number_also_when_it_went_down(tmp_path):
     fake.calls.clear()
     st.execute("update book set percent = 30 where content_id = 'rd'")
     st.commit()
-    assert action(row(st, "rd")) == "progress 46% to 30%"
+    assert words(row(st, "rd")) == "progress 46% to 30%"
     run(tmp_path, fake)
     assert [c[0] for c in fake.calls] == ["update_read"] and fake.calls[0][2]["progress_pages"] == 90
     assert sent(st, "rd")["progress"] == 30

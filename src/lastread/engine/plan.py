@@ -20,6 +20,7 @@ Rules (design section 2, plus the 2026-09-30 finish rule):
 from __future__ import annotations
 
 import json
+from typing import NamedTuple
 
 from .state import being_read, syncs
 
@@ -75,19 +76,28 @@ def quiet_for(con, reader: str) -> dict:
     return quiet(con.execute("select * from book where reader=?", (reader,)).fetchall())
 
 
-def action(row) -> str:
-    """Human-readable dry-run action for one book, or ""."""
+class Action(NamedTuple):
+    """What the next sync does for one book. Code goes by the kind, people read the text."""
+
+    kind: str  # needs_match | match_pending | want | dnf | read | finish_date | reread | reading | progress | edition
+    text: str
+
+
+def action(row) -> Action | None:
+    """What the next sync does for one book; None for nothing."""
     if not syncs(row):
-        return ""
+        return None
     want = desired(row)
     if want is None:
-        return ""
+        return None
     if not row["hc_book_id"]:
-        return "needs a Hardcover match" if row["hc_how"] in ("uncertain", "none") else "match pending"
+        if row["hc_how"] in ("uncertain", "none"):
+            return Action("needs_match", "needs a Hardcover match")
+        return Action("match_pending", "match pending")
     sent = json.loads(row["last_sent"]) if row["last_sent"] else {}
     # lastread chose another edition than the one on the shelf (only once a
     # baseline exists: "edition_id" is recorded at the first two-way sync).
-    edition = ""
+    edition = None
     if (
         sent.get("user_book_id")
         and "edition_id" in sent
@@ -95,24 +105,23 @@ def action(row) -> str:
         and sent["edition_id"] != row["hc_edition_id"]
         and row["hc_edition_by"] != "hardcover"
     ):
-        edition = f"set the edition ({row['hc_format'] or 'other edition'})"
+        edition = Action("edition", f"set the edition ({row['hc_format'] or 'other edition'})")
     if want["status"] in ("want", "dnf"):
         if sent.get("status") != want["status"]:
-            return "mark Want to read" if want["status"] == "want" else "mark Did not finish"
+            return Action(want["status"], "mark Want to read" if want["status"] == "want" else "mark Did not finish")
         return edition
     if want["status"] == "read":
         if sent.get("status") != "read":
-            return f"mark Read, finished {want['finished'] or 'date unknown'}"
+            return Action("read", f"mark Read, finished {want['finished'] or 'date unknown'}")
         if want["finished"] and sent.get("finished") and sent["finished"] != want["finished"]:
-            return f"set the finish date to {want['finished']}"
+            return Action("finish_date", f"set the finish date to {want['finished']}")
         return edition
     far = "" if want["progress"] is None else f", {want['progress']}%"
+    since = f", started {want['started']}" if "started" in want else ""
     if want.get("reread") and not sent.get("reread"):
-        s = f"start a re-read{far}"
-        return s + (f", started {want['started']}" if "started" in want else "")
+        return Action("reread", f"start a re-read{far}{since}")
     if sent.get("status") != "reading":
-        s = f"mark Currently reading{far}"
-        return s + (f", started {want['started']}" if "started" in want else "")
+        return Action("reading", f"mark Currently reading{far}{since}")
     if want["progress"] is not None and abs(want["progress"] - int(sent.get("progress") or 0)) >= 1:
-        return f"progress {sent.get('progress') or 0}% to {want['progress']}%"
+        return Action("progress", f"progress {sent.get('progress') or 0}% to {want['progress']}%")
     return edition

@@ -115,12 +115,12 @@ def hc_status(r, live: bool, quiet: dict) -> tuple[str, str]:
     if (r["device"], r["content_id"]) in quiet:
         return "none", T["other_copy"]
     a = action(r)
-    if a.startswith("needs"):
+    if a and a.kind == "needs_match":
         return "warn", T["needs_match"]
-    if a.startswith("match pending"):
+    if a and a.kind == "match_pending":
         return "next", T["match_pending"]
     if a:
-        return "next", f"{T['next_sync'] if live else T['would_send']}: {a}"
+        return "next", f"{T['next_sync'] if live else T['would_send']}: {a.text}"
     if state.syncs(r) and r["last_sent"]:
         return "ok", T["up_to_date"]
     if state.syncs(r):
@@ -298,8 +298,7 @@ def correction(r) -> tuple[str, str, str] | None:
     """The proof mark for a row the next sync changes: (kept, struck, inserted),
     'Currently reading,' '35%' '37%'. None when there is no shelf change to show
     (no match yet, or only the edition changes)."""
-    a = action(r)
-    if not a or not r["hc_book_id"] or a.startswith(("needs", "match pending")):
+    if not action(r) or not r["hc_book_id"]:
         return None
     sent = json.loads(r["last_sent"]) if r["last_sent"] else {}
     now = shelf_words(desired(r) or {})

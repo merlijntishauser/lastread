@@ -7,6 +7,12 @@ from lastread.engine import kobo_db, state
 from lastread.engine.plan import action
 
 
+def words(row) -> str:
+    """What the next sync does for a book, in words; "" for nothing."""
+    a = action(row)
+    return a.text if a else ""
+
+
 def matched(st, *cids):
     for n, c in enumerate(cids, 1):  # each its own book on Hardcover
         st.execute("update book set hc_how='isbn', hc_book_id=?, hc_pages=300 where content_id=?", (n, c))
@@ -94,14 +100,40 @@ def test_modes_and_dry_run_actions(tmp_path):
     assert state.set_mode(st, "robin", ["old", "mine"], "on") == 2
     matched(st, "old", "mine")
     rows = {x["content_id"]: x for x in st.execute("select * from book")}
-    assert action(rows["old"]) == "mark Read, finished 2021-05-01"
-    assert action(rows["mine"]) == "mark Currently reading, 10%"  # history: no start date
+    assert words(rows["old"]) == "mark Read, finished 2021-05-01"
+    assert words(rows["mine"]) == "mark Currently reading, 10%"  # history: no start date
     st.execute("update book set last_sent=? where content_id='mine'", (json.dumps({"status": "reading", "progress": 10}),))
     st.commit()
-    assert action(st.execute("select * from book where content_id='mine'").fetchone()) == ""
+    assert words(st.execute("select * from book where content_id='mine'").fetchone()) == ""
     with pytest.raises(ValueError):
         state.set_mode(st, "robin", ["old"], "maybe")
     assert state.set_mode(st, "someone-else", ["old"], "off") == 0  # readers only touch their own rows
+
+
+def test_what_the_next_sync_does_is_a_kind_and_its_words(tmp_path):
+    """The page, the app and the notifications go by the kind; the words are only shown."""
+    k = tmp_path / "k.sqlite"
+    make_kobo(k, [MINE], [])
+    st = state.connect(str(tmp_path / "state.db"))
+    state.import_books(st, "robin", "kobo1", kobo_db.read_books(kobo_db.open_db(str(k))))
+    state.set_mode(st, "robin", ["mine"], "on")
+
+    def kind(**kw):
+        for column, value in kw.items():
+            st.execute(f"update book set {column}=?", (value,))
+        st.commit()
+        a = action(st.execute("select * from book").fetchone())
+        return a and a.kind
+
+    assert kind() == "match_pending" and kind(hc_how="uncertain") == "needs_match" and kind(hc_how="none") == "needs_match"
+    assert kind(hc_book_id=100) == "reading" and kind(state="want") == "want" and kind(state="dnf") == "dnf"
+    assert kind(state="finished", state_date="2026-09-30") == "read" and kind(state="rereading") == "reread"
+    shelf = {"user_book_id": 7, "status": "reading", "progress": 4, "edition_id": 5}
+    assert kind(state="kobo", last_sent=json.dumps(shelf), hc_edition_id=5) == "progress"
+    assert kind(last_sent=json.dumps({**shelf, "progress": 10})) is None and kind(hc_edition_id=6) == "edition"
+    read = {**shelf, "status": "read", "finished": "2026-09-29"}
+    assert kind(state="finished", last_sent=json.dumps(read)) == "finish_date"
+    assert kind(mode="off") is None
 
 
 REOPENED = ("reo", "Reopened After Finishing", "F", "666", 46, 1, "2026-09-28T10:00:00Z", 9000, "2024-07-30T20:00:00Z")
@@ -119,13 +151,13 @@ def test_finished_rule_and_state_override(tmp_path):
         return st.execute("select * from book where content_id=?", (cid,)).fetchone()
 
     # Reopened at 46%, but finished before: still Read on the old date.
-    assert action(get("reo")) == "mark Read, finished 2024-07-30"
+    assert words(get("reo")) == "mark Read, finished 2024-07-30"
     # A real re-read.
     state.set_state(st, "robin", "reo", "rereading", "2026-09-28")
-    assert action(get("reo")) == "start a re-read, 46%, started 2026-09-28"
+    assert words(get("reo")) == "start a re-read, 46%, started 2026-09-28"
     # Pin an unfinished book as finished with a date.
     state.set_state(st, "robin", "mine", "finished", "2026-09-30")
-    assert action(get("mine")) == "mark Read, finished 2026-09-30"
+    assert words(get("mine")) == "mark Read, finished 2026-09-30"
     for not_a_day in ("30-09-2026", "abcd-ef-gh", "2026-02-30", "2026-13-01", "2026-1-011", "20260930"):
         with pytest.raises(ValueError, match="date must be YYYY-MM-DD"):
             state.set_state(st, "robin", "mine", "finished", not_a_day)
@@ -161,15 +193,15 @@ def test_the_date_of_one_state_is_not_taken_for_another(tmp_path):
     state.set_state(st, "robin", "reo", "finished", "2007-09-13")
     state.set_state(st, "robin", "reo", "rereading", "2007-09-13")
     assert (get()["state"], get()["state_date"]) == ("rereading", None)
-    assert action(get()) == "start a re-read, 46%"
+    assert words(get()) == "start a re-read, 46%"
     # A day given for the State as it is now is taken, also that same day.
     state.set_state(st, "robin", "reo", "rereading", "2007-09-13")
     assert get()["state_date"] == "2007-09-13"
     state.set_state(st, "robin", "reo", "rereading", "2026-10-01")
-    assert action(get()) == "start a re-read, 46%, started 2026-10-01"
+    assert words(get()) == "start a re-read, 46%, started 2026-10-01"
     # The other way round: the day a re-read began is not the day the book was finished. The Kobo's own day stands.
     state.set_state(st, "robin", "reo", "finished", "2026-10-01")
-    assert (get()["state"], get()["state_date"]) == ("finished", None) and action(get()) == "mark Read, finished 2024-07-30"
+    assert (get()["state"], get()["state_date"]) == ("finished", None) and words(get()) == "mark Read, finished 2024-07-30"
     # Another day than the one before is the reader's own, at once.
     state.set_state(st, "robin", "reo", "rereading", "2026-11-01")
     assert get()["state_date"] == "2026-11-01"
