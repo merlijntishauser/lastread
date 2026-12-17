@@ -1,6 +1,6 @@
 # Built with, and holding, what uv.lock pins: the packages the tests ran with,
 # by hash. Not what is newest on the day the image is made.
-FROM --platform=$BUILDPLATFORM ghcr.io/astral-sh/uv:0.12.5@sha256:e85be844203885286c60ffad8a858d48afb6c5a5c237ca0e67f12e74b8f174b1 AS uv
+FROM --platform=$BUILDPLATFORM ghcr.io/astral-sh/uv:0.13.17@sha256:8378047194bd6f361220fb1a9af9cebb3f348ae967f2c7d5997d47fc3dd64fe9 AS uv
 
 FROM --platform=$BUILDPLATFORM python:3.13-slim AS build
 COPY --from=uv /uv /usr/local/bin/uv
