@@ -126,11 +126,13 @@ def before(con: sqlite3.Connection, reader: str, device: str) -> dict | None:
 
 def being_read(con: sqlite3.Connection, reader: str) -> sqlite3.Row | None:
     """The book being read, for the summary and the webhook: opened on this
-    reader's own Kobo, marked reading, not finished, read last. Not one whose
-    State says it was put down or finished: the Kobo goes on marking it reading."""
+    reader's own Kobo, marked reading, not finished, read last. What its State
+    says goes first: one put down or finished is not it, though the Kobo goes
+    on marking it reading, and one read again is, though it was finished before."""
     return con.execute(
-        """select * from book where reader=? and first_event!='' and status=1 and coalesce(finished_at,'')=''
-           and state not in ('want', 'dnf', 'finished') order by last_read desc limit 1""",
+        """select * from book where reader=? and first_event!='' and status=1
+           and (state='rereading' or (state not in ('want', 'dnf', 'finished') and coalesce(finished_at,'')=''))
+           order by last_read desc limit 1""",
         (reader,),
     ).fetchone()
 

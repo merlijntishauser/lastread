@@ -45,6 +45,22 @@ def test_set_all_takes_the_books_the_filter_counts(tmp_path):
     assert [k for _, keys in booklist.FILTER_GROUPS for k in keys] == list(booklist.FILTERS)  # every filter has its place
 
 
+def test_reading_shows_the_books_you_are_reading_not_the_ones_you_put_down(tmp_path):
+    st = shelf(tmp_path)
+
+    def reading():
+        return booklist.ids(st, "robin", "mine", "reading")
+
+    assert reading() == ["mine"]
+    for said in ("dnf", "want", "finished"):
+        state.set_state(st, "robin", "mine", said)
+        assert reading() == [], said
+        assert booklist.ids(st, "robin", "mine", "all") == ["mine"]
+    for said in ("rereading", "kobo"):
+        state.set_state(st, "robin", "mine", said)
+        assert reading() == ["mine"], said
+
+
 def test_details_in_words_say_what_the_pages_details_say(tmp_path):
     st = shelf(tmp_path)
     st.execute(

@@ -98,7 +98,7 @@ The rules it keeps:
 | `event` | `sync`, or `test` for the test that `webhook` sends. |
 | `format` | Goes up when a field changes meaning or disappears; a new field does not change it. |
 | `first_sync` | `true` for this Kobo's first sync. Everything would be new then, and most of it is history, so `changed` is empty. |
-| `reading` | The book being read: opened on this Kobo, marked as reading, not finished, read last, and not one you set to *Did not finish*, *Want to read* or *Finished*. `null` when there is none. |
+| `reading` | The book being read: opened on this Kobo, marked as reading, not finished, read last, and not one you set to *Did not finish*, *Want to read* or *Finished*. A book you set to *Rereading* counts, though you finished it before. `null` when there is none. |
 | `changed` | Every book whose progress, status, finish date or reading time changed in this sync, books opened for the first time included, most recently read first. A book you finished is here with `"status": "finished"` and its `finished` date. |
 | `summary` | The same numbers as the stats for a dashboard. `finished_this_year` counts the books that sync to Hardcover. |
 

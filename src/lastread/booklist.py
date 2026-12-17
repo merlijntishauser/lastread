@@ -15,7 +15,8 @@ from .web.strings import T
 
 FILTERS = {
     "all": "1=1",
-    "reading": "((status=1 or (status=0 and percent>0)) and coalesce(finished_at,'')='' and state!='finished') or state='rereading'",
+    "reading": "((status=1 or (status=0 and percent>0)) and coalesce(finished_at,'')='' and state not in ('finished','want','dnf'))"
+    " or state='rereading'",
     "finished": "(status=2 or coalesce(finished_at,'')!='' or state='finished') and state!='rereading'",
     "unread": "(status=0 and coalesce(percent,0)=0)",
     "history": "history=1",

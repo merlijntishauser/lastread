@@ -79,3 +79,19 @@ def test_the_book_being_read_is_not_one_you_put_down(tmp_path, said):
     assert current() == (None, None)
     state.set_state(st, "alice", "down", "kobo")
     assert current() == ("Title down", "Title down")
+
+
+def test_a_book_you_read_again_is_the_one_being_read(tmp_path):
+    """The Kobo keeps the day it was finished before: that says nothing about this time."""
+    st = state.connect(str(tmp_path / "state.db"))
+
+    def read(name, status, pct):
+        make_kobo(tmp_path / name, [book("again", 600, pct, status, "2021-05-01T10:00:00Z")], [("again", "2026-09-05T09:00:00")])
+        state.import_books(st, "alice", "kobo1", kobo_db.read_books(kobo_db.open_db(str(tmp_path / name))))
+        s, seen = stats(st, "alice", today="2026-09-30"), export.current(st, "alice")
+        return s["current_title"], s["current_percent"], seen and seen["percent"]
+
+    assert read("a.sqlite", 1, 30) == (None, None, None)  # only looked into again: still Read on the old date
+    state.set_state(st, "alice", "again", "rereading")
+    assert read("b.sqlite", 1, 40) == ("Title again", 40, 40)
+    assert read("c.sqlite", 2, 100) == (None, None, None)  # and finished again

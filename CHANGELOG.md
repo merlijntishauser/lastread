@@ -49,7 +49,10 @@ minor version may change behaviour; the notes will say so.
 - **The book being read is no longer one you put down.** The numbers for a
   dashboard and the webhook went on giving a book you had set to *Did not
   finish*, *Want to read* or *Finished*, for as long as the Kobo marked it
-  as being read.
+  as being read. A book you set to *Rereading* was missing there, and is
+  now given.
+- **The filter *Reading* leaves out the books you put down**: those set to
+  *Did not finish* or *Want to read*. They are under *All*.
 - **A file on the Kobo that cannot be read no longer holds up the folder.**
   When it had the name and size of a book in your folder, none of the
   books after it went on the Kobo.
