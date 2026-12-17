@@ -18,7 +18,7 @@ import threading
 from datetime import UTC, datetime, timedelta
 
 from . import hardcover, state, syncback
-from .plan import action, desired, quiet
+from .plan import Action, action, desired, quiet
 
 log = logging.getLogger(__name__)  # titles only at debug level (see logs.py)
 _running: set[str] = set()
@@ -52,21 +52,6 @@ def run(db_path: str, reader: str, live: bool, client: hardcover.Client | None =
     # and nowhere else: not kept with the run, not logged.
     books = []
 
-    def about(r, what, went, error=""):
-        books.append(
-            {
-                "id": r["content_id"],
-                "image_id": r["image_id"],
-                "title": r["hc_title"] or r["title"],
-                "percent": r["percent"],
-                "finished": desired(r)["status"] == "read",
-                "kind": what.kind,
-                "what": what.text,
-                "went": went,
-                "error": error,
-            }
-        )
-
     # Whatever goes wrong, the run ends: the reader is free for the next one, the page stops showing
     # it as running, and the job row says it failed and why.
     try:
@@ -83,83 +68,9 @@ def run(db_path: str, reader: str, live: bool, client: hardcover.Client | None =
                 shelf = client.shelf()
                 counts.update(syncback.pull(con, reader, shelf))
             progress[reader] = {"phase": "match", "done": 0, "total": 0}
-            # Not looked up yet, or waiting for the reader since rules that have changed since: those get one more look.
-            # So do the ones that have waited a while, since Hardcover grows: a few per run, the longest-waiting first.
-            waiting = [r for r in syncing_rows(con, reader) if not r["hc_book_id"]]
-            todo = [r for r in waiting if r["hc_how"] not in ("uncertain", "none") or (r["hc_looked"] or 1) < hardcover.MATCH_RULES]
-            first_look = {r["content_id"] for r in todo}
-            long_ago = (datetime.now(UTC) - timedelta(days=LOOK_AGAIN_DAYS)).strftime("%Y-%m-%dT%H:%M:%SZ")
-            again = [r for r in waiting if r["content_id"] not in first_look and (r["hc_looked_at"] or "") <= long_ago]
-            todo += sorted(again, key=lambda r: r["hc_looked_at"] or "")[:LOOK_AGAIN_AT_ONCE]
-            for cid, m in hardcover.match_books(client, todo):
-                # Each book kept at once: a run cut off has not looked up the others for nothing. And only
-                # where there is still no match: the reader may have chosen one meanwhile (M3).
-                kept = con.execute(
-                    """update book set hc_how=?, hc_book_id=?, hc_edition_id=?, hc_pages=?, hc_title=?, hc_candidates=?, hc_looked=?,
-                               hc_looked_at=?
-                               where reader=? and content_id=? and hc_book_id is null""",
-                    (
-                        m["how"],
-                        m["book_id"],
-                        m["edition_id"],
-                        m["pages"],
-                        m["title"],
-                        json.dumps(m["candidates"]),
-                        hardcover.MATCH_RULES,
-                        started,
-                        reader,
-                        cid,
-                    ),
-                ).rowcount
-                con.commit()
-                if not kept:
-                    continue
-                if m["book_id"] or cid in first_look:  # a book that waits as it did is no news to the reader
-                    counts["matched" if m["book_id"] else "uncertain"] += 1
-                if m["book_id"]:
-                    log.debug("matched %r: Hardcover book %s (%s)", m["title"], m["book_id"], m["how"])
-                else:
-                    log.debug("no sure match for Kobo book %s: left for the reader to choose", cid)
+            look_up(con, reader, client, started, counts)
             counts["editions"] = choose_editions(con, reader, client)
-            existing = {u["book_id"]: u for u in shelf}
-            rows = syncing_rows(con, reader)
-            silent = quiet(rows)
-            rows = [r for r in rows if r["hc_book_id"] and (r["device"], r["content_id"]) not in silent and action(r)]
-            progress[reader] = {"phase": "send", "done": 0, "total": len(rows)}
-            for i, planned in enumerate(rows):
-                progress[reader] = {"phase": "send", "done": i, "total": len(rows)}
-                # The book as it is now, not as it was when the run began: a first sync of hundreds of
-                # books takes minutes, and what the reader switches off or sets on the page meanwhile holds.
-                r = con.execute(
-                    "select * from book where reader=? and device=? and content_id=?", (reader, planned["device"], planned["content_id"])
-                ).fetchone()
-                what = action(r) if r is not None and state.syncs(r) and r["hc_book_id"] else None
-                if not what:
-                    continue
-                if not live:
-                    counts["planned"] += 1
-                    log.debug("would send %r: %s", r["title"], what.text)
-                    about(r, what, "planned")
-                    continue
-                try:
-                    sent = json.loads(r["last_sent"]) if r["last_sent"] else {}
-                    new = hardcover.apply(client, r, desired(r), sent, existing.get(r["hc_book_id"]))
-                    new["at"] = state.now()
-                    state.record_sent(con, reader, r, json.dumps(new))
-                    con.execute("update book set hc_error=null where reader=? and content_id=?", (reader, r["content_id"]))
-                    counts["sent"] += 1
-                    log.debug("sent %r: %s", r["title"], what.text)
-                    about(r, what, "sent")
-                except hardcover.HardcoverError as e:
-                    if e.stops_the_run:  # no token, no connection, too many requests: the next book would hear the same
-                        con.commit()
-                        raise
-                    con.execute("update book set hc_error=? where reader=? and content_id=?", (str(e)[:300], reader, r["content_id"]))
-                    counts["errors"] += 1
-                    log.warning("a book could not be sent (%s); its row on the page says why", e.kind)
-                    log.debug("not sent %r: %s", r["title"], e)
-                    about(r, what, "failed", str(e))
-                con.commit()
+            send(con, reader, client, live, {u["book_id"]: u for u in shelf}, counts, books)
             status = "ok" if not counts["errors"] else "errors"
             if live and state.has_records(con, reader):
                 state.bind_account(con, reader, client.whoami())  # the shelf the records are on, from now on
@@ -189,6 +100,105 @@ def run(db_path: str, reader: str, live: bool, client: hardcover.Client | None =
         {"status": status, **counts},
     )
     return {"status": status, **counts, "books": books}
+
+
+def look_up(con, reader: str, client, started: str, counts: dict) -> None:
+    """Match the books that have no book on Hardcover yet, into counts."""
+    # Not looked up yet, or waiting for the reader since rules that have changed since: those get one more look.
+    # So do the ones that have waited a while, since Hardcover grows: a few per run, the longest-waiting first.
+    waiting = [r for r in syncing_rows(con, reader) if not r["hc_book_id"]]
+    todo = [r for r in waiting if r["hc_how"] not in ("uncertain", "none") or (r["hc_looked"] or 1) < hardcover.MATCH_RULES]
+    first_look = {r["content_id"] for r in todo}
+    long_ago = (datetime.now(UTC) - timedelta(days=LOOK_AGAIN_DAYS)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    again = [r for r in waiting if r["content_id"] not in first_look and (r["hc_looked_at"] or "") <= long_ago]
+    todo += sorted(again, key=lambda r: r["hc_looked_at"] or "")[:LOOK_AGAIN_AT_ONCE]
+    for cid, m in hardcover.match_books(client, todo):
+        # Each book kept at once: a run cut off has not looked up the others for nothing. And only
+        # where there is still no match: the reader may have chosen one meanwhile (M3).
+        kept = con.execute(
+            """update book set hc_how=?, hc_book_id=?, hc_edition_id=?, hc_pages=?, hc_title=?, hc_candidates=?, hc_looked=?,
+                       hc_looked_at=?
+                       where reader=? and content_id=? and hc_book_id is null""",
+            (
+                m["how"],
+                m["book_id"],
+                m["edition_id"],
+                m["pages"],
+                m["title"],
+                json.dumps(m["candidates"]),
+                hardcover.MATCH_RULES,
+                started,
+                reader,
+                cid,
+            ),
+        ).rowcount
+        con.commit()
+        if not kept:
+            continue
+        if m["book_id"] or cid in first_look:  # a book that waits as it did is no news to the reader
+            counts["matched" if m["book_id"] else "uncertain"] += 1
+        if m["book_id"]:
+            log.debug("matched %r: Hardcover book %s (%s)", m["title"], m["book_id"], m["how"])
+        else:
+            log.debug("no sure match for Kobo book %s: left for the reader to choose", cid)
+
+
+def about(r, what: Action, went: str, error: str = "") -> dict:
+    """A book this run was about, for whoever watches it."""
+    return {
+        "id": r["content_id"],
+        "image_id": r["image_id"],
+        "title": r["hc_title"] or r["title"],
+        "percent": r["percent"],
+        "finished": desired(r)["status"] == "read",
+        "kind": what.kind,
+        "what": what.text,
+        "went": went,
+        "error": error,
+    }
+
+
+def send(con, reader: str, client, live: bool, existing: dict, counts: dict, books: list[dict]) -> None:
+    """Send what changed, or in a dry run only say it: into counts and books.
+    existing: what is on the shelf now, by Hardcover's book id."""
+    rows = syncing_rows(con, reader)
+    silent = quiet(rows)
+    rows = [r for r in rows if r["hc_book_id"] and (r["device"], r["content_id"]) not in silent and action(r)]
+    progress[reader] = {"phase": "send", "done": 0, "total": len(rows)}
+    for i, planned in enumerate(rows):
+        progress[reader] = {"phase": "send", "done": i, "total": len(rows)}
+        # The book as it is now, not as it was when the run began: a first sync of hundreds of
+        # books takes minutes, and what the reader switches off or sets on the page meanwhile holds.
+        r = con.execute(
+            "select * from book where reader=? and device=? and content_id=?", (reader, planned["device"], planned["content_id"])
+        ).fetchone()
+        what = action(r) if r is not None and state.syncs(r) and r["hc_book_id"] else None
+        if not what:
+            continue
+        if not live:
+            counts["planned"] += 1
+            log.debug("would send %r: %s", r["title"], what.text)
+            books.append(about(r, what, "planned"))
+            continue
+        try:
+            sent = json.loads(r["last_sent"]) if r["last_sent"] else {}
+            new = hardcover.apply(client, r, desired(r), sent, existing.get(r["hc_book_id"]))
+            new["at"] = state.now()
+            state.record_sent(con, reader, r, json.dumps(new))
+            con.execute("update book set hc_error=null where reader=? and content_id=?", (reader, r["content_id"]))
+            counts["sent"] += 1
+            log.debug("sent %r: %s", r["title"], what.text)
+            books.append(about(r, what, "sent"))
+        except hardcover.HardcoverError as e:
+            if e.stops_the_run:  # no token, no connection, too many requests: the next book would hear the same
+                con.commit()
+                raise
+            con.execute("update book set hc_error=? where reader=? and content_id=?", (str(e)[:300], reader, r["content_id"]))
+            counts["errors"] += 1
+            log.warning("a book could not be sent (%s); its row on the page says why", e.kind)
+            log.debug("not sent %r: %s", r["title"], e)
+            books.append(about(r, what, "failed", str(e)))
+        con.commit()
 
 
 def check_account(con, reader: str, who: dict) -> None:
