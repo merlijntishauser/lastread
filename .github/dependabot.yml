@@ -1,0 +1,47 @@
+# What raises the pins (docs/releasing.md): a pull request each week for what is
+# newer, tested like any other. A version waits a week first: a bad one is
+# mostly found within days. Security updates do not wait, and do not need this
+# file: they are switched on in the repository's settings.
+version: 2
+updates:
+  # uv.lock: the packages, and what they need themselves.
+  - package-ecosystem: uv
+    directory: /
+    schedule:
+      interval: weekly
+    allow:
+      - dependency-type: all
+    cooldown:
+      default-days: 7
+    groups:
+      packages: # a major version comes on its own
+        patterns: ["*"]
+        update-types: [minor, patch]
+    commit-message:
+      prefix: Packages
+
+  # The actions, by commit with the version behind it.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: Actions
+
+  # The Dockerfile: uv by version and digest, for the image and the workflows.
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    ignore: # another Python is a choice: the Mac app has the same one
+      - dependency-name: python
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+    commit-message:
+      prefix: Image

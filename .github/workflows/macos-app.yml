@@ -35,9 +35,14 @@ jobs:
         with:
           ref: ${{ inputs.tag }}
           persist-credentials: false
+      - id: uv # the one the image is built with: the Dockerfile says which
+        run: |
+          version=$(sed -nE 's/^FROM .*astral-sh\/uv:([0-9.]+)@.*/\1/p' Dockerfile)
+          test -n "$version" || { echo "::error::no version of uv in the Dockerfile"; exit 1; }
+          echo "version=$version" >>"$GITHUB_OUTPUT"
       - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
         with:
-          version: "0.12.5"
+          version: ${{ steps.uv.outputs.version }}
           enable-cache: false # it is filled by runs of the tests
       - run: command -v zstd || brew install zstd
       - run: packaging/wheel.sh --wheel --out-dir "$RUNNER_TEMP/dist"

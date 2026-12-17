@@ -14,7 +14,11 @@ For whoever cuts a release. A release is a tag; the rest follows from it.
 4. If a Kobo software version was newly seen working: add it to
    `KNOWN_VERSIONS` in `engine/collection.py` and to the table in the
    README (a test keeps the two the same).
-5. Commit, and push `main`.
+5. The pins. Merge what Dependabot has open, or say in the pull request why
+   not. By hand, as Dependabot does not read them: `PYTHON`, `PYTHON_BUILD`
+   and `KEPUBIFY` with their SHA-256 in `packaging/macos/build.sh`. That
+   Python brings the OpenSSL of the Mac app.
+6. Commit, and push `main`.
 
 ## The tag
 
@@ -41,12 +45,14 @@ What keeps a bad package of someone else out of a release
 - **Everything is pinned by hash.** `uv.lock` also pins the build system
   and `twine` (the groups `build` and `release` in `pyproject.toml`).
   `packaging/wheel.sh` builds with those, and the image installs what the
-  lock pins. Actions are pinned by commit, uv by version.
+  lock pins. Actions are pinned by commit, uv by version and digest in the
+  `Dockerfile`, where the workflows take the version from.
 
-Pins do not move by themselves. `uv lock --upgrade-group build
---upgrade-group release` takes newer build tools; an action's commit and
-the version behind it are changed together, in the workflow. uv's version
-is in the workflows and, with its digest, in the `Dockerfile`.
+Pins do not move by themselves, and security fixes stay out until they do.
+Dependabot (`.github/dependabot.yml`) makes a pull request each week for
+`uv.lock`, the actions and the `Dockerfile`, with versions at least a week
+old. A fix for a known vulnerability does not wait. The tests run on each;
+nothing is merged by itself.
 
 The README that PyPI shows is the repository's, with its pictures and
 links pointing at the tag on GitHub.
@@ -92,7 +98,9 @@ it replaces the disk image on the release.
   `release.yml`, environment `pypi`.
 - In the repository's settings: an environment named `pypi`, with
   *Deployment branches and tags* only tags matching `v*`; private
-  vulnerability reporting switched on (SECURITY.md points at it).
+  vulnerability reporting switched on (SECURITY.md points at it); and under
+  *Advanced Security* the dependency graph, *Dependabot alerts* and
+  *Dependabot security updates*.
 
 ## Once, before the first release with the Mac app
 
