@@ -30,7 +30,7 @@ def stats(con, reader: str, today: str | None = None) -> dict:
     week_start = (d - timedelta(days=d.weekday())).isoformat()
     cur = export.being_read(con, reader)
     finished_year = 0
-    for r in con.execute("select * from reader_book where reader=? and (mode='on' or (mode='auto' and history=0))", (reader,)):
+    for r in con.execute(f"select * from reader_book where reader=? and {state.SYNCS}", (reader,)):
         w = desired(r)
         if w and w["status"] == "read" and w.get("finished", "").startswith(today[:4]):
             finished_year += 1

@@ -44,7 +44,6 @@ from .upload import safe
 
 HASH = re.compile(r"^[0-9a-f]{64}$")
 DEVICE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$")
-SYNCING = "(mode='on' or (mode='auto' and history=0))"  # state.syncs, in SQL
 
 
 class AccountError(Exception):
@@ -417,7 +416,7 @@ def overview(con) -> list[dict]:
                 "last_sync": job["started"] if job else None,
                 "sync_status": job["status"] if job else None,
                 "books": con.execute("select count(*) from reader_book where reader=?", (n,)).fetchone()[0],
-                "syncing": con.execute(f"select count(*) from reader_book where reader=? and {SYNCING}", (n,)).fetchone()[0],
+                "syncing": con.execute(f"select count(*) from reader_book where reader=? and {state.SYNCS}", (n,)).fetchone()[0],
             }
         )
     return out

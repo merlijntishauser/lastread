@@ -456,5 +456,9 @@ def start_over(con: sqlite3.Connection, reader: str) -> None:
     con.commit()
 
 
+# Which books sync: in SQL, for a query over book or reader_book, and of one row.
+SYNCS = "(mode='on' or (mode='auto' and history=0))"
+
+
 def syncs(row) -> bool:
     return row["mode"] == "on" or (row["mode"] == "auto" and not row["history"])

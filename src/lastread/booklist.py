@@ -22,12 +22,11 @@ FILTERS = {
     "history": "history=1",
     "new": "history=0",
     "audio": "coalesce(audio,0)=1",
-    "on": "(mode='on' or (mode='auto' and history=0))",
-    "off": "not (mode='on' or (mode='auto' and history=0))",
-    "needs_match": "(mode='on' or (mode='auto' and history=0)) and hc_book_id is null and hc_how in ('uncertain','none')",
+    "on": state.SYNCS,
+    "off": f"not {state.SYNCS}",
+    "needs_match": f"{state.SYNCS} and hc_book_id is null and hc_how in ('uncertain','none')",
     # On the Hardcover shelf with an edition that is not marked Ebook (for an audiobook: Audiobook): to fix there.
-    "not_ebook": "(mode='on' or (mode='auto' and history=0)) and last_sent is not null"
-    " and coalesce(hc_format_id,0) != case when coalesce(audio,0)=1 then 2 else 4 end",
+    "not_ebook": f"{state.SYNCS} and last_sent is not null and coalesce(hc_format_id,0) != case when coalesce(audio,0)=1 then 2 else 4 end",
 }
 FILTER_GROUPS = [
     ("progress", ["all", "reading", "finished", "unread"]),

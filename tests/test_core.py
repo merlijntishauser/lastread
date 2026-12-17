@@ -134,6 +134,17 @@ def test_finished_rule_and_state_override(tmp_path):
         state.set_state(st, "robin", "mine", "done")
 
 
+def test_which_books_sync_is_said_the_same_in_python_and_in_sql(tmp_path):
+    st = state.connect(str(tmp_path / "state.db"))
+    for mode in state.MODES:
+        for history in (0, 1):
+            row = st.execute(
+                f"select ? as mode, ? as history, {state.SYNCS} as sql from (select ? as mode, ? as history)", (mode, history) * 2
+            )
+            row = row.fetchone()
+            assert bool(row["sql"]) is state.syncs(row), (mode, history)
+
+
 def test_the_date_of_one_state_is_not_taken_for_another(tmp_path):
     k = tmp_path / "k.sqlite"
     make_kobo(k, [REOPENED], [])
