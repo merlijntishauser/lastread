@@ -40,7 +40,7 @@ jobs:
           version=$(sed -nE 's/^FROM .*astral-sh\/uv:([0-9.]+)@.*/\1/p' Dockerfile)
           test -n "$version" || { echo "::error::no version of uv in the Dockerfile"; exit 1; }
           echo "version=$version" >>"$GITHUB_OUTPUT"
-      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: ${{ steps.uv.outputs.version }}
           enable-cache: false # it is filled by runs of the tests
