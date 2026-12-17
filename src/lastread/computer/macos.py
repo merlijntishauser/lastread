@@ -217,7 +217,7 @@ class MacOS(Computer):
                 f"{SIGNED_APP} has the trigger on this Mac, so none is installed here. A sync it starts uses the same books and settings."
             ]
         said = []
-        os.makedirs(self.state, mode=0o700, exist_ok=True)
+        config.private(self.state)
         os.makedirs(os.path.dirname(self.plist), exist_ok=True)
         with open(os.path.join(self.state, "command"), "w") as fh:
             fh.write(command + "\n")

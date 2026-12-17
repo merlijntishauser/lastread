@@ -4,11 +4,13 @@ answer that is cut off, and a shelf that does not fit in one page."""
 
 import io
 import json
+import threading
 import urllib.error
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from lastread.engine import hardcover
+from lastread.engine import hardcover, oauth
 
 TOKEN = "hc_pat_made_up_for_the_tests"
 
@@ -268,3 +270,54 @@ def test_search_results_that_are_not_books_are_skipped():
     assert line.requests[-1]["variables"]["n"] == hardcover.HITS == 5  # five hits are looked at
     assert Line({"data": {"search": {"results": "Service unavailable"}}}).client().search("Blindness") == []
     assert Line({"data": {"search": None}}).client().search("Blindness") == []
+
+
+@pytest.fixture
+def elsewhere():
+    """An address that sends every request on to another one, and what that other one was sent."""
+    got = []
+
+    class Other(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            got.append({k.lower(): v for k, v in self.headers.items()})
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b'{"data": {"me": [{"id": 7, "username": "sam"}]}}')
+
+        do_POST = do_GET
+
+    class Redirects(Other):
+        def do_POST(self):
+            self.rfile.read(int(self.headers["Content-Length"]))
+            self.send_response(302)
+            self.send_header("Location", f"http://127.0.0.1:{other.server_address[1]}/")
+            self.end_headers()
+
+    other, first = (ThreadingHTTPServer(("127.0.0.1", 0), kind) for kind in (Other, Redirects))
+    for server in (other, first):
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{first.server_address[1]}/", got
+    for server in (other, first):
+        server.shutdown()
+        server.server_close()
+
+
+def test_the_token_does_not_follow_a_redirect(elsewhere, monkeypatch):
+    address, got = elsewhere
+    monkeypatch.setattr(hardcover, "API", address)
+    with pytest.raises(hardcover.HardcoverError) as ex:
+        hardcover.Client(TOKEN, sleep=lambda s: None).whoami()
+    assert got == [] and ex.value.kind == "unreachable" and "error 302" in str(ex.value)
+
+
+def test_a_sign_in_does_not_follow_a_redirect_and_a_renewal_keeps_the_connection(elsewhere, monkeypatch):
+    address, got = elsewhere
+    monkeypatch.setattr(oauth, "TOKEN_URL", address)
+    monkeypatch.setenv("KHS_HARDCOVER_CLIENT_ID", "an-app-id")
+    with pytest.raises(oauth.OAuthError) as ex:
+        oauth.renew("hc_rt_made_up")
+    # Not an answer of Hardcover's about the connection, so no reason to end it.
+    assert got == [] and ex.value.code == "unreachable"

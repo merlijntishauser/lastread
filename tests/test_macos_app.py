@@ -382,3 +382,15 @@ def test_the_update_window_keeps_the_app_open():
     app = (MACOS / "Lastread.swift").read_text()
     assert "!Updater.shared.open" in body(app, "func leaveDock() {")
     assert "leaveDock()" in body(app, "func windowWillClose(_ notification: Notification) {")
+
+
+def test_the_updates_disk_image_is_checked_before_it_is_opened():
+    """Opening a disk image hands it to the system's file system code: not
+    before it is known to be this project's own."""
+    put = (MACOS / "Update.swift").read_text().split("private static func put(")[1].split("\n    }\n")[0]
+    assert "signedImage(" in put and put.index("signedImage(") < put.index('"attach"')
+
+
+def test_open_on_hardcover_opens_a_web_page_and_nothing_else():
+    books = (MACOS / "Books.swift").read_text()
+    assert "webPage(book.details.link)" in books and "URL(string: book.details.link)" not in books

@@ -32,7 +32,7 @@ from ..engine.plan import action, quiet_for
 from ..env import env
 from ..server import accounts, proxy, upload
 from ..server import stats as stats_mod
-from . import account_pages, covers, marks
+from . import account_pages, covers, headers, marks
 from .fmt import e, fmt_date, fmt_dt, fmt_dur, shorten
 from .strings import T
 
@@ -202,7 +202,8 @@ async def local_gate(request: Request, call_next):
     if path in LOCAL_OFF or path.startswith(LOCAL_OFF_PREFIXES):
         return PlainTextResponse(T["not_in_local_mode"], status_code=404)
     key = request.query_params.get("k")
-    if key and request.method == "GET" and local_page.take_key(key):
+    theirs = key and request.client and local_page.someone_elses(request.client.port, local.port)
+    if key and not theirs and request.method == "GET" and local_page.take_key(key):
         rest = urlencode([(k, v) for k, v in request.query_params.multi_items() if k != "k"])
         resp = RedirectResponse(path + ("?" + rest if rest else ""), status_code=303)
         resp.set_cookie(local_page.COOKIE, local.session, httponly=True, samesite="strict", path="/")
@@ -228,6 +229,9 @@ async def only_through_the_proxy(request: Request, call_next):
     if not proxy.trusted(request.client.host if request.client else None, TRUSTED_PROXIES):
         return PlainTextResponse(T["not_through_proxy"], status_code=403)
     return await call_next(request)
+
+
+app.add_middleware(headers.Headers)  # the last one added is the outermost
 
 
 def refuse_to_run_without_a_proxy():
@@ -668,11 +672,7 @@ def job_line(j) -> str:
     return f"{T['last_sync']} {when}: {', '.join(parts)}"
 
 
-# Applies the stored theme before first paint (kobo.js handles the switch).
-HEAD_SCRIPT = (
-    "<script>try{var t=localStorage.getItem('kobo-theme');"
-    "if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch(e){}</script>"
-)
+HEAD_SCRIPT = f"<script>{headers.FIRST_PAINT}</script>"
 # The browser's own bar in the band's colour, day and night (kobo.js keeps
 # it right when the theme is chosen by hand).
 THEME_COLOR = (
@@ -1014,7 +1014,7 @@ def books_page(request: Request, q: str = "", f: str = "all", sort: str = "last_
 <nav class="toolbar" aria-label="{T["filter"]}">
 <form class="find" method="get"><input type="search" name="q" value="{e(q)}" placeholder="{T["search"]}" aria-label="{T["search"]}">
 <input type="hidden" name="f" value="{e(f)}"><button>{T["apply"]}</button>
-<span class="sortby"><label for="sort">{T["sort_by"]}</label><select id="sort" name="sort" onchange="this.form.submit()">{sort_opts}</select></span></form>
+<span class="sortby"><label for="sort">{T["sort_by"]}</label><select id="sort" name="sort">{sort_opts}</select></span></form>
 <button type="button" class="ftoggle" aria-expanded="false" aria-controls="fpanel">{FUNNEL}<span>{T["filter"]}: <b>{T["f_" + fcur]}</b></span><span class="n">{counts[fcur]}</span></button>
 <div class="filters" id="fpanel">{chips}{bulk}</div>
 </nav>

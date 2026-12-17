@@ -23,6 +23,7 @@ import sqlite3
 from datetime import UTC, datetime
 
 from ..engine.kobo_db import Device
+from . import config
 
 FILE = "kobos.json"
 MINE, OTHER, UNKNOWN = "mine", "other", ""
@@ -50,7 +51,7 @@ def _read(state_dir: str) -> dict | None:
 
 
 def _write(state_dir: str, record: dict) -> None:
-    os.makedirs(state_dir, mode=0o700, exist_ok=True)
+    config.private(state_dir)
     tmp = _path(state_dir) + ".tmp"
     with open(tmp, "w", encoding="utf-8") as fh:
         json.dump(record, fh, indent=1, sort_keys=True)

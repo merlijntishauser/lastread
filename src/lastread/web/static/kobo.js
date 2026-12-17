@@ -60,6 +60,12 @@ function bindRows(root) {
 }
 bindRows(document);
 
+// The order of the list: chosen is enough. Without JS the search's button takes it along.
+(function () {
+  const sort = document.getElementById('sort');
+  if (sort) sort.addEventListener('change', () => sort.form.submit());
+})();
+
 // Show more: the next books are added to this list, in place. Focus goes to the first of them,
 // a screen reader hears how many came, and the address (and every way back to this view) now
 // holds the longer list, so a reload or an action comes back to it. Without JS the link opens

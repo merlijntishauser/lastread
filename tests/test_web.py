@@ -1,3 +1,5 @@
+import base64
+import hashlib
 import importlib
 import json
 import re
@@ -757,3 +759,33 @@ def test_a_run_cut_off_by_a_restart_says_so_once_the_server_is_back(tmp_path, mo
         "text": "The sync stopped: Interrupted by a restart of the server",
     }
     assert st.execute("select count(*) from job where status='running' or finished is null").fetchone()[0] == 0
+
+
+def test_every_answer_says_what_a_browser_may_do_with_it(tmp_path, monkeypatch):
+    """A second lock: should a title or a name ever reach the page as HTML,
+    the browser still runs no script of it, and no other site can show the
+    page in a frame."""
+    c = client(tmp_path, monkeypatch)
+    me = {"Remote-User": "robin"}
+    seen = {}
+    for path, who in (("/", me), ("/settings", me), ("/static/kobo.js", {}), ("/healthz", {}), ("/", {}), ("/nothing-here", me)):
+        r = c.get(path, headers=who)
+        assert r.headers["x-content-type-options"] == "nosniff", path
+        seen[path, bool(who)] = r.headers["content-security-policy"]
+    assert len(set(seen.values())) == 1
+    rules = dict(rule.strip().split(" ", 1) for rule in r.headers["content-security-policy"].split(";"))
+    assert rules["default-src"] == rules["base-uri"] == rules["frame-ancestors"] == "'none'"
+    assert "unsafe" not in rules["script-src"] and "http" not in r.headers["content-security-policy"]
+    # Connecting to Hardcover, and a sign-in that ran out at the proxy, answer a form with another site's address.
+    assert "form-action" not in rules
+
+
+def test_the_only_script_in_the_page_is_the_one_the_browser_is_told_of(tmp_path, monkeypatch):
+    c = client(tmp_path, monkeypatch)
+    for path in ("/", "/settings", "/admin", "/details/old"):
+        r = c.get(path, headers={"Remote-User": "robin"})
+        assert r.status_code == 200, path
+        for script in re.findall(r"<script>(.*?)</script>", r.text, re.S):
+            told = base64.b64encode(hashlib.sha256(script.encode()).digest()).decode()
+            assert f"'sha256-{told}'" in r.headers["content-security-policy"], path
+        assert not re.search(r"<[a-z][^>]*\son[a-z]+\s*=", r.text), path  # onchange= and the like do not run any more

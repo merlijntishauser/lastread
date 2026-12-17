@@ -12,7 +12,8 @@ It has no login, so three things stand in for one:
 - The cookie is handed out in exchange for a one-time key. `open` makes the
   key as a file in the state folder, which only this user can write to, and
   puts it in the link it opens. The page deletes the file when it takes the
-  key. So nothing that is worth stealing is ever written down.
+  key. So nothing that is worth stealing is ever written down. On Linux it
+  takes the key from a connection this user made, not from one of another.
 
 The page stops by itself after half an hour without a request.
 """
@@ -28,6 +29,7 @@ import json
 import os
 import secrets
 import socket
+import struct
 import subprocess
 import sys
 import threading
@@ -41,6 +43,7 @@ IDLE_SECONDS = 30 * 60
 KEY_SECONDS = 60
 COOKIE = "khs"
 HOST = "127.0.0.1"
+CONNECTIONS = ("/proc/net/tcp", "/proc/net/tcp6")  # Linux: every connection, and the user it belongs to
 
 
 def _info_path() -> str:
@@ -54,7 +57,8 @@ def _keys_dir() -> str:
 # ---------- one-time keys ----------
 def new_key() -> str:
     """A key for one visit, valid for a minute."""
-    os.makedirs(_keys_dir(), mode=0o700, exist_ok=True)
+    config.private(config.state_dir())
+    config.private(_keys_dir())
     key = secrets.token_urlsafe(32)
     with open(os.path.join(_keys_dir(), hashlib.sha256(key.encode()).hexdigest()), "w"):
         pass
@@ -70,6 +74,31 @@ def take_key(key: str) -> bool:
     except OSError:
         return False
     return fresh
+
+
+def made_by(port: int, to: int) -> int | None:
+    """The user who made the connection from `port` to `to`, both on the
+    loopback address. None where the computer does not say (only Linux
+    does), or when the connection is gone, and an answer with it."""
+    loopback = f"{struct.unpack('=I', socket.inet_aton(HOST))[0]:08X}"
+    for table in CONNECTIONS:
+        try:
+            with open(table) as fh:
+                for line in fh:
+                    at = line.split()  # number, its end, the other end, ..., and eighth the user
+                    if len(at) > 7 and at[1].endswith(f"{loopback}:{port:04X}") and at[2].endswith(f"{loopback}:{to:04X}"):
+                        return int(at[7])
+        except (OSError, ValueError):
+            continue
+    return None
+
+
+def someone_elses(port: int, to: int) -> bool:
+    """Whether another user of this computer made the connection. The link
+    `open` opens is an argument of the browser, and every user can read
+    those: so its key is taken from this user only (and from root, who can
+    read this user's files as well)."""
+    return made_by(port, to) not in (None, 0, os.getuid())
 
 
 # ---------- what the app needs to know in local mode ----------
@@ -88,7 +117,7 @@ class KeptToken:
         """Held while the tokens are read, renewed and kept again. A sync
         and the page are two programs that can both want to renew, and a
         refresh token may be used once: so a lock on a file, which both see."""
-        os.makedirs(config.state_dir(), mode=0o700, exist_ok=True)
+        config.private(config.state_dir())
         with _token_lock, open(os.path.join(config.state_dir(), "hardcover.lock"), "w") as fh:
             fcntl.flock(fh, fcntl.LOCK_EX)
             yield
@@ -196,7 +225,7 @@ def serve() -> None:
 
     import uvicorn
 
-    os.makedirs(config.state_dir(), mode=0o700, exist_ok=True)
+    config.private(config.state_dir())
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     sock.bind((HOST, 0))

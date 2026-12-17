@@ -92,3 +92,20 @@ jobs:
           swiftc -swift-version 5 -target arm64-apple-macos13.0 -parse-as-library -o "$RUNNER_TEMP/check-samples" \
             packaging/macos/Model.swift packaging/macos/Changelog.swift packaging/macos/Turns.swift packaging/macos/CheckSamples.swift
           "$RUNNER_TEMP/check-samples" packaging/macos/samples
+      - name: The app opens an update's disk image only when this project signed it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          swiftc -swift-version 5 -target arm64-apple-macos13.0 -parse-as-library -o "$RUNNER_TEMP/check-image" \
+            packaging/macos/Signature.swift packaging/macos/CheckImage.swift
+          cd "$RUNNER_TEMP"
+          gh release download --repo merlijntishauser/lastread --pattern 'Lastread-*.dmg' --output released.dmg
+          team=$(codesign --display --verbose=2 released.dmg 2>&1 | sed -n 's/^TeamIdentifier=//p')
+          ./check-image released.dmg "$team"
+          refused() { if ./check-image "$1" "$2"; then echo "::error::taken: $3"; exit 1; fi; }
+          refused released.dmg ABCDE12345 "another team's"
+          cp released.dmg changed.dmg
+          printf changed | dd of=changed.dmg bs=1 seek=4000000 conv=notrunc 2>/dev/null
+          refused changed.dmg "$team" "an image changed after it was signed"
+          hdiutil create -size 2m -fs HFS+ -volname Plain plain.dmg >/dev/null
+          refused plain.dmg "$team" "an image without a signature"

@@ -371,3 +371,10 @@ func decode<T: Codable>(_ type: T.Type, _ text: String) -> Result<T, Error> {
 private struct SchemaOnly: Codable {
     let schema: Int
 }
+
+/// An address from the tool's answer, when it is a web page: what the browser may be handed. With a server
+/// the answer is the server's, and the Mac would open any other kind of address as well: a file, another app.
+func webPage(_ address: String) -> URL? {
+    guard let url = URL(string: address), url.scheme?.lowercased() == "https", url.host?.isEmpty == false else { return nil }
+    return url
+}

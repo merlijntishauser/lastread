@@ -758,7 +758,7 @@ struct DetailsPane: View {
                 pairs(words.sections.first ?? "", book.details.kobo.filter { !["Sync", "State"].contains($0.first ?? "") })
                 pairs(words.sections.last ?? "", book.details.hardcover)
                 HStack {
-                    if let link = URL(string: book.details.link), !book.details.link.isEmpty {
+                    if let link = webPage(book.details.link) {
                         Button("Open on Hardcover") { NSWorkspace.shared.open(link) }
                     }
                     Button(model.pageTitle) { openAt(book.id) }

@@ -39,6 +39,8 @@ import urllib.request
 from collections.abc import Iterator
 from importlib import metadata
 
+from . import redirects
+
 API = os.environ.get("HARDCOVER_API", "https://api.hardcover.app/v1/graphql")
 MIN_INTERVAL = 1.1  # seconds between requests: stays under 60/minute
 BACKOFF = (2, 5)  # seconds before the second and the third try
@@ -132,7 +134,7 @@ class Client:
             raise HardcoverError("Not connected to Hardcover yet: connect under Settings", "token")
         self.token = "Bearer " + bare(token)
         self._last = 0.0
-        self._open = opener or urllib.request.urlopen
+        self._open = opener or redirects.opener()
         self._sleep = sleep or time.sleep
         self._backoff = BACKOFF[: max(tries, 1) - 1]
         self._me: dict | None = None
@@ -192,7 +194,8 @@ class Client:
             raise _Again(HardcoverError(f"Hardcover asked to slow down, more than once. {NOTHING_LOST}", "rate"), max(wait, 0) + 1)
         if status == 503:  # documented as safe to retry, changes too
             raise _Again(HardcoverError(f"Hardcover is not available right now. {NOTHING_LOST}", "unreachable"))
-        if status == 0 or status == 408 or status >= 500:
+        # A redirect is not followed (redirects.py): whatever sent it, it is not Hardcover's answer.
+        if status == 0 or 300 <= status < 400 or status == 408 or status >= 500:
             what = raw.decode("utf-8", "replace")[:80] if status == 0 else f"error {status}"
             error = HardcoverError(f"Hardcover could not be reached ({what}). {NOTHING_LOST}", "unreachable")
             # A change may or may not have happened: it is not sent twice.

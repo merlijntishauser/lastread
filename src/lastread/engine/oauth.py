@@ -53,7 +53,7 @@ import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 
-from . import hardcover
+from . import hardcover, redirects
 
 # The app "Lastread" at Hardcover (type: mobile, desktop or CLI; device flow only).
 # Public by design: the device flow has no secret, and this id is sent with every sign-in.
@@ -217,7 +217,7 @@ def _post(url: str, fields: dict, opener=None) -> tuple[int, dict]:
         headers={"Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json", "User-Agent": hardcover.USER_AGENT},
     )
     try:
-        with (opener or urllib.request.urlopen)(req, timeout=30) as r:
+        with (opener or redirects.opener())(req, timeout=30) as r:
             status, raw = int(getattr(r, "status", 200) or 200), r.read()
     except urllib.error.HTTPError as e:
         status, raw = e.code, e.read()
@@ -296,7 +296,7 @@ def renew(refresh: str, opener=None) -> Tokens:
         return _tokens(said)
     if status == 429:  # asked to slow down: not carried out, so the refresh token is as good as it was
         raise OAuthError("Hardcover asked to slow down", "busy")
-    if status == 0 or status >= 500:
+    if status == 0 or 300 <= status < 400 or status >= 500:  # a redirect is not followed, and no answer about the connection
         raise OAuthError("Hardcover could not be reached", "unreachable")
     raise OAuthError(f"Hardcover did not renew the connection ({said.get('error') or f'error {status}'})", str(said.get("error") or "gone"))
 

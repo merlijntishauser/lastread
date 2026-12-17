@@ -61,6 +61,27 @@ minor version may change behaviour; the notes will say so.
   open, plugging the Kobo in did nothing. Such a window now opens apart
   from the sync, which ends as it should.
 
+### Security
+
+None of these was open by itself; each is a second lock that was missing.
+
+- **The page tells the browser what it may do**: no script but the page's
+  own, and no other site may show the page in a frame. If you had the page
+  in a frame of a dashboard, link to it instead.
+- **Your Hardcover token does not follow a redirect.** Sent on to another
+  address by whatever answered, it would have gone along. The upload token
+  and the webhook's already stayed.
+- **The tool's folder on your computer is closed to its other users**, also
+  when it was there before the tool was. Only a folder the tool made itself
+  was, and `config.toml` was left readable.
+- **Linux: the link that opens the page works for you alone.** It carries a
+  key that works once, and for a moment other users of the computer could
+  read it. The page now takes a key only from you.
+- **Mac app: an update's disk image is opened only when this project signed
+  it.** The app on it was already checked; now the image is too, first.
+- **Mac app: *Open on Hardcover* opens a web page and nothing else**,
+  whatever address a server gives.
+
 ## 0.33.1 - 2026-12-06
 
 ### Fixed

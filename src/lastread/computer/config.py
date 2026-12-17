@@ -22,8 +22,10 @@ Settings are a few lines of `key = "value"` in config.toml there:
 
 from __future__ import annotations
 
+import contextlib
 import os
 import re
+import stat
 import sys
 import tomllib
 from dataclasses import dataclass
@@ -37,6 +39,17 @@ def state_dir() -> str:
     if sys.platform == "darwin":
         return os.path.expanduser(f"~/Library/Application Support/{APP}")
     return os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), APP)
+
+
+def private(folder: str) -> str:
+    """The folder, there and closed to the computer's other users: also one
+    that was there already, made by hand or copied from elsewhere."""
+    os.makedirs(folder, mode=0o700, exist_ok=True)
+    with contextlib.suppress(OSError):  # not this user's to change: used as it is
+        mode = stat.S_IMODE(os.stat(folder).st_mode)
+        if mode & 0o077:
+            os.chmod(folder, mode & ~0o077)
+    return folder
 
 
 # What happens to the books in the Kobo's Lastread folder (the EPUB folder's,
@@ -103,7 +116,7 @@ def load() -> Config:
 
 
 def save(c: Config) -> None:
-    os.makedirs(state_dir(), mode=0o700, exist_ok=True)
+    private(state_dir())
     lines = []
     if c.server:
         lines.append("server = " + _quote(c.server.rstrip("/")))
@@ -123,7 +136,7 @@ def save(c: Config) -> None:
     if not c.check_for_updates:
         lines.append("check_for_updates = false")
     tmp = c.path + ".tmp"
-    with open(tmp, "w") as fh:
+    with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as fh:  # a webhook's address can hold a secret
         fh.write("\n".join(lines) + "\n")
     os.replace(tmp, c.path)
     c.set_up = True

@@ -76,7 +76,7 @@ class Linux(Computer):
             return {}
 
     def _write_file_secrets(self, data: dict) -> None:
-        os.makedirs(config.state_dir(), mode=0o700, exist_ok=True)
+        config.private(config.state_dir())
         if not data:
             try:
                 os.unlink(self._secrets_file)

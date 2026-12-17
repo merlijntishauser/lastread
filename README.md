@@ -124,7 +124,10 @@ lastread open
    needs one permission that macOS does not ask for by itself: **Full Disk
    Access**. System Settings, Privacy & Security, Full Disk Access, the
    plus button, then Cmd+Shift+G and the path `setup` printed. Without it
-   the sync cannot read the Kobo.
+   the sync cannot read the Kobo. The small app starts the tool from where
+   you installed it, so whatever can change your files can use the
+   permission through it. The signed Mac app starts only the tool inside
+   itself, and does not need this permission.
 
    On Linux no permission is needed.
 

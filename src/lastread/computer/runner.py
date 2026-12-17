@@ -129,7 +129,7 @@ def sync(
     hardcover_client let tests stand in for the network."""
     step = on_step or (lambda row: None)
     state_dir = config.state_dir()
-    os.makedirs(state_dir, mode=0o700, exist_ok=True)
+    config.private(state_dir)
     try:
         cfg = cfg or config.load()
     except config.Broken as ex:  # said in the notification, as any setup problem is

@@ -161,6 +161,14 @@ struct CheckSamples {
             t.began()
             return t.ended() == .fine
         }
+        // Open on Hardcover: a web page, and no other kind of address the answer could hold (Model.swift).
+        for (address, opens) in [
+            ("https://hardcover.app/id/book/77", true), ("HTTPS://hardcover.app/id/book/77", true), ("", false), ("http://hardcover.app/", false),
+            ("file:///Applications/Calculator.app", false), ("lastread://now", false), ("https:", false), ("hardcover.app", false),
+        ] where (webPage(address) != nil) != opens {
+            print("wrong a link: \(address) \(opens ? "does not open" : "opens")")
+            failed = true
+        }
         exit(failed ? 1 : 0)
     }
 }

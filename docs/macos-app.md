@@ -396,6 +396,11 @@ check above never does.
   `releases/download/v<version>/Lastread-<version>.dmg`, the
   name the release workflow gives it. Nothing from GitHub's answer is
   used but that version.
+- **The disk image is checked before it is opened** (`Signature.swift`):
+  a Developer ID signature of the same team, over the image as it is. Until
+  then nothing of it reaches macOS's file system code. CI asks it about the
+  last release's image, that image with a few bytes changed, another team,
+  and an image without a signature.
 - **The app on the disk image is checked twice**: on the image, and again
   as the copy that is installed. The requirement is `anchor apple generic
   and identifier "<this app's>" and certificate leaf[subject.OU] =

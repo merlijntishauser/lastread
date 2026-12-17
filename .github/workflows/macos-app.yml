@@ -144,11 +144,15 @@ jobs:
           name: disk-image
       - name: Signed, the tool in it answers
         run: |
+          # As an installed app asks it before it opens an update (Signature.swift).
+          team=$(codesign --display --verbose=2 "Lastread-${TAG#v}.dmg" 2>&1 | sed -n 's/^TeamIdentifier=//p')
+          codesign --verify --test-requirement="=anchor apple generic and certificate leaf[subject.OU] = \"$team\"" "Lastread-${TAG#v}.dmg"
           hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/disk" "Lastread-${TAG#v}.dmg" >/dev/null
           app="$RUNNER_TEMP/Lastread.app"
           ditto "$RUNNER_TEMP/disk/Lastread.app" "$app"
           hdiutil detach "$RUNNER_TEMP/disk" >/dev/null
           codesign --display --verbose=2 "$app" 2>&1 | grep -E "^(Authority|TeamIdentifier|Runtime)"
+          test "$(codesign --display --verbose=2 "$app" 2>&1 | sed -n 's/^TeamIdentifier=//p')" = "$team"
           py="$app/Contents/Resources/python/bin/python3"
           "$py" -I -B -m lastread --version
           KHS_HOME="$RUNNER_TEMP/khs" KHS_APP="$app" "$py" -I -B -m lastread status

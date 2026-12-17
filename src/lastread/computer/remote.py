@@ -10,6 +10,7 @@ import urllib.request
 from urllib.parse import urlparse
 
 from .. import __version__
+from ..engine import redirects
 from . import address
 
 ONLY_HTTPS = (
@@ -27,21 +28,12 @@ class ServerError(Exception):
         self.said = said  # the server's own words for a refusal, {"error": ...}
 
 
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    """A redirect is an answer, not somewhere to go: urllib would carry the
-    upload token along to wherever a proxy in front of the server points,
-    its sign-in page on another host or plain http included."""
-
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return None  # the 3xx then comes back as an HTTPError, with its Location
-
-
 class Server:
     def __init__(self, url: str, token: str, opener=None):
         self.url = url.rstrip("/")
         self.host = urlparse(self.url).hostname or self.url
         self._token = token
-        self._open = opener or urllib.request.build_opener(_NoRedirect).open
+        self._open = opener or redirects.opener()  # not to the sign-in page of a proxy in front of the server
 
     def _request(
         self,

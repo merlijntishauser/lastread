@@ -1,6 +1,6 @@
 // The app updates itself (docs/macos-app.md, "Updating"): the release's disk
-// image, from a link built from the version number alone; the app on it
-// installed only when Apple notarised it and it is signed with this app's own
+// image, from a link built from the version number alone, opened only when it
+// is signed by this app's team; the app on it installed only when Apple notarised it and it is signed with this app's own
 // Developer ID team and identifier; then it takes this one's place and starts.
 
 import AppKit
@@ -113,6 +113,10 @@ final class Updater: NSObject, ObservableObject, URLSessionDownloadDelegate, NSW
 
     /// The app on the disk image, checked, copied next to this one, checked again, and swapped in.
     private static func put(_ image: URL, version: String) throws -> URL {
+        // Opening an image gives it to macOS's file system code: only one this project signed.
+        guard let team = team(), signedImage(image, team: team) else {
+            throw Refusal(said: "The disk image is not signed as \(name) is. It was not opened.")
+        }
         let disk = image.deletingLastPathComponent().appendingPathComponent("disk")
         guard run("/usr/bin/hdiutil", ["attach", "-nobrowse", "-readonly", "-noautoopen", "-mountpoint", disk.path, image.path]) else {
             throw Refusal(said: "The disk image could not be opened.")

@@ -17,6 +17,16 @@ Where the build differs from what was planned below:
   the secret. A second `open` does not need the secret: it makes a
   one-time key as a file in the state folder, and the page takes the key
   and deletes the file. Nothing worth stealing is written down.
+- The link with the key is an argument of `xdg-open` and then of the
+  browser, which every user of the computer can read. On Linux the page
+  therefore looks up whose connection brings the key (`/proc/net/tcp`),
+  and leaves it alone when that is another user. A file that sends the
+  browser on would keep the key out of sight too, but a browser installed
+  as a snap may not read the state folder. A Mac does not say whose a
+  connection is; there the link is in the process list for as long as
+  `open` takes.
+- The state folder is made private (`0700`) whenever something is written
+  to it, also when it was there already (`config.private`).
 - Only the address `127.0.0.1` is answered, not `localhost`: the cookie
   belongs to one name, and one name is easier to reason about.
 - A sync started because some volume was mounted does nothing without a
@@ -209,6 +219,11 @@ prints the command.
 - On the Mac the app wrapper stays for now: Full Disk Access given to
   Homebrew's Python would be lost at every Python upgrade, and the wrapper
   has a path that does not change. A signed app replaces it later.
+  The wrapper starts the path in the file `command`, with that access, and
+  the reader's own programs can write that file. Left so on purpose: the
+  installed tool is the reader's to write as well (Homebrew's folder, pipx's),
+  so a path fixed in the wrapper would close nothing, and would cost the
+  permission again each time the tool moves. The signed app has no such file.
 
 ## Tested how
 

@@ -25,6 +25,7 @@ import urllib.request
 from urllib.parse import urlparse
 
 from .. import __version__
+from ..engine import redirects
 from . import address
 
 TIMEOUT = 10
@@ -46,11 +47,6 @@ def problem(url: str) -> str:
     return ""
 
 
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        raise urllib.error.HTTPError(req.full_url, code, f"redirected to {newurl}; not followed", headers, fp)
-
-
 def host(url: str) -> str:
     return urlparse(url).hostname or url
 
@@ -63,7 +59,7 @@ def post(url: str, token: str, body: dict, opener=None) -> int:
     if token:
         headers["Authorization"] = "Bearer " + token
     req = urllib.request.Request(url, data=json.dumps(body, ensure_ascii=False).encode(), method="POST", headers=headers)
-    send = opener or urllib.request.build_opener(_NoRedirect).open
+    send = opener or redirects.opener()
     try:
         with send(req, timeout=TIMEOUT) as r:
             return r.status

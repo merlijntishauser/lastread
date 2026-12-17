@@ -454,6 +454,52 @@ def test_the_page_wants_the_key_from_open(local):
     assert 'href="/admin"' not in home_page.text
 
 
+def connection(tmp_path, uid, table="{:08X}:{:04X}", here=PORT, there=50001):
+    """The kernel's list of connections with one in it, made by `uid` (as /proc/net/tcp has it)."""
+    loopback = int.from_bytes(socket.inet_aton("127.0.0.1"), sys.byteorder)
+    ends = " ".join(table.format(loopback, port) for port in (there, here))
+    path = tmp_path / "tcp"
+    path.write_text(f"  sl  local_address rem_address   st ...\n   0: {ends} 01 00000000:00000000 00:00000000 00000000 {uid:5} 0 1 1\n")
+    return (str(tmp_path / "not-there"), str(path))
+
+
+@pytest.mark.parametrize("table", ["{:08X}:{:04X}", "0000000000000000FFFF0000{:08X}:{:04X}"])
+def test_a_key_another_user_of_the_computer_read_is_no_use_to_them(local, tmp_path, monkeypatch, table):
+    """The link with the key is an argument of the program that opens it, and
+    everyone on the computer can read those."""
+    web, mac, inside = local
+    key = page.new_key()
+    monkeypatch.setattr(page, "CONNECTIONS", connection(tmp_path, os.getuid() + 1, table))
+    assert visitor(web).get(f"/?k={key}").status_code == 403
+    monkeypatch.setattr(page, "CONNECTIONS", connection(tmp_path, os.getuid(), table))  # and it is still good for the reader
+    assert visitor(web).get(f"/?k={key}", follow_redirects=False).status_code == 303
+
+
+def test_the_key_works_where_the_computer_does_not_say_whose_a_connection_is(local, tmp_path, monkeypatch):
+    web, mac, inside = local
+    for tables in (
+        (str(tmp_path / "not-there"),),  # a Mac
+        connection(tmp_path, os.getuid() + 1, there=50002),  # someone else's, to the page
+        connection(tmp_path, os.getuid() + 1, here=PORT + 1),  # from the same port, to another program
+        connection(tmp_path, 0),  # root's: it can read the reader's files anyway
+    ):
+        monkeypatch.setattr(page, "CONNECTIONS", tables)
+        assert visitor(web).get(f"/?k={page.new_key()}", follow_redirects=False).status_code == 303, tables
+
+
+@pytest.mark.skipif(not os.path.exists("/proc/net/tcp"), reason="only Linux says whose a connection is")
+def test_the_computer_says_whose_a_connection_is():
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        here = server.getsockname()[1]
+        with socket.create_connection(("127.0.0.1", here)) as there:
+            assert page.made_by(there.getsockname()[1], here) == os.getuid()
+        with socket.socket(socket.AF_INET6) as six:  # an IPv6 socket is listed elsewhere, also when it reaches 127.0.0.1
+            six.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
+            six.connect(("::ffff:127.0.0.1", here))
+            assert page.made_by(six.getsockname()[1], here) == os.getuid()
+    assert page.made_by(1, 2) is None
+
+
 def test_only_from_this_computer_to_its_own_address_and_from_its_own_pages(local):
     web, mac, inside = local
     session = inside.cookies.get(page.COOKIE)

@@ -159,6 +159,15 @@ def bg(page):
     return page.evaluate("getComputedStyle(document.body).backgroundColor")
 
 
+def until(page, true):
+    """Wait until this is true in the page. Not wait_for_function: that asks inside the page with eval, which the page's own rules refuse."""
+    for _ in range(300):
+        if page.evaluate(true):
+            return
+        page.wait_for_timeout(100)
+    raise AssertionError(f"never came: {true}")
+
+
 def shot(page, name):
     if OUT:
         page.screenshot(path=os.path.join(OUT, name))
@@ -193,7 +202,7 @@ def test_sync_switch_saves_in_place_and_keeps_scroll(browser, base_url):
     y = page.evaluate("document.querySelector('.tablewrap').scrollTop")
     assert y > 0 and "off" in row.get_attribute("class")
     row.locator("select.rowmode").select_option("on")
-    page.wait_for_function("document.querySelector('tr#b-b25').className === 'on'")
+    until(page, "document.querySelector('tr#b-b25').className === 'on'")
     assert page.evaluate("window.__stayed") is True  # no page reload
     assert page.evaluate("document.querySelector('.tablewrap').scrollTop") == y  # same place
     # What the eye gets: the label, and the change drawn as a correction after a caret;
@@ -223,14 +232,14 @@ def test_state_finished_shows_date_and_full_reading_line(browser, base_url):
     ctx, page = new_page(browser, base_url)
     row = page.locator("tr#b-b03")
     row.locator("select.rowmode").select_option("on")
-    page.wait_for_function("document.querySelector('tr#b-b03').className === 'on'")
+    until(page, "document.querySelector('tr#b-b03').className === 'on'")
     assert not row.locator(".rowdate").is_visible()
     row.locator("select.rowstate").select_option("finished")
     row.locator(".bar.done").wait_for()
     assert row.locator(".rowdate").is_visible()
     row.locator(".rowdate").fill("2026-09-15")
     row.locator(".rowdate").dispatch_event("change")
-    page.wait_for_function("document.querySelector('tr#b-b03 .act').textContent.includes('finished 2026-09-15')")
+    until(page, "document.querySelector('tr#b-b03 .act').textContent.includes('finished 2026-09-15')")
     assert "Finished 15 Sep 2026" in row.locator("td.book").inner_text()
     shot(page, "kobo-light.png")
     ctx.close()
@@ -244,16 +253,16 @@ def test_the_date_of_finished_is_not_the_start_of_a_reread(browser, base_url):
     row.locator(".bar.done").wait_for()
     row.locator(".rowdate").fill("2007-09-13")
     row.locator(".rowdate").dispatch_event("change")
-    page.wait_for_function("document.querySelector('tr#b-b05 td.book').textContent.includes('Finished 13 Sep 2007')")
+    until(page, "document.querySelector('tr#b-b05 td.book').textContent.includes('Finished 13 Sep 2007')")
     # Rereading: the field is there for the day the re-read began, and starts empty.
     row.locator("select.rowstate").select_option("rereading")
-    page.wait_for_function("!document.querySelector('tr#b-b05 .bar.done')")
+    until(page, "!document.querySelector('tr#b-b05 .bar.done')")
     assert row.locator(".rowdate").is_visible() and row.locator(".rowdate").input_value() == ""
     page.reload()  # and that is what was saved
     row = page.locator("tr#b-b05")
     assert row.locator("select.rowstate").input_value() == "rereading" and row.locator(".rowdate").input_value() == ""
     row.locator("select.rowstate").select_option(was)  # as it was, for the tests after this one
-    page.wait_for_function("document.querySelector('tr#b-b05 .rowdate').hidden")
+    until(page, "document.querySelector('tr#b-b05 .rowdate').hidden")
     ctx.close()
 
 
@@ -274,8 +283,9 @@ def test_covers_sit_beside_the_title_without_stretching_the_row(browser, base_ur
     if IMAGE_IDS:
         img = page.locator("tr#b-b00 img.cover")
         img.scroll_into_view_if_needed()
-        page.wait_for_function(
-            "(() => { const i = document.querySelector('tr#b-b00 img.cover'); return i.complete && i.naturalWidth > 0; })()"
+        until(
+            page,
+            "(() => { const i = document.querySelector('tr#b-b00 img.cover'); return i.complete && i.naturalWidth > 0; })()",
         )
         box = img.bounding_box()
         assert (round(box["width"]), round(box["height"])) == (48, 72)
@@ -296,7 +306,7 @@ def test_cover_opens_in_a_lightbox_and_closes(browser, base_url):
     assert page.url.rstrip("/") == base_url.rstrip("/")  # stayed on the page
     assert "Book 00" in box.locator("figcaption").inner_text()
     # The large version replaces the thumbnail once loaded.
-    page.wait_for_function("document.querySelector('#lightbox img').naturalWidth >= 600")
+    until(page, "document.querySelector('#lightbox img').naturalWidth >= 600")
     assert "size=large" in box.locator("img").get_attribute("src")
     page.wait_for_timeout(400)  # let the fade-in finish
     shot(page, "kobo-lightbox.png")
@@ -532,7 +542,7 @@ def test_set_all_shown_asks_first(browser, base_url):
     page.once("dialog", lambda d: d.accept())
     page.select_option("#bulkmode", "on")
     page.click("form.bulk button")
-    page.wait_for_function("document.querySelector('tr#b-b07') && document.querySelector('tr#b-b07').className === 'on'")
+    until(page, "document.querySelector('tr#b-b07') && document.querySelector('tr#b-b07').className === 'on'")
     assert "q=Book+07" in page.url
     page.goto(base_url + "/")
     assert "off" in page.locator("tr#b-b08").get_attribute("class")  # the others were left alone
@@ -872,7 +882,7 @@ def test_show_more_adds_the_next_books_to_the_same_list_and_keeps_them(browser, 
     assert rows.count() == 100 and page.inner_text(".more .shown") == "100 of 130 shown"
     assert page.inner_text("form.bulk label") == "Set all 130 in this list to"  # the whole list, shown or not
     page.click("a.morelink")
-    page.wait_for_function("document.querySelectorAll('table.books tbody tr').length === 130")
+    until(page, "document.querySelectorAll('table.books tbody tr').length === 130")
     assert page.locator(".more").count() == 0  # nothing left to ask for
     assert page.inner_text("#listsaid") == "30 more books shown."
     assert page.evaluate("document.activeElement.closest('tr').id") == "b-l029"  # the first new one: the oldest-read come last
@@ -881,7 +891,7 @@ def test_show_more_adds_the_next_books_to_the_same_list_and_keeps_them(browser, 
     new = page.locator("tr#b-l000")
     assert new.locator('input[name="back"]').first.input_value() == "show=130"
     new.locator("select.rowmode").select_option("on")
-    page.wait_for_function("document.querySelector('tr#b-l000').className === 'on'")
+    until(page, "document.querySelector('tr#b-l000').className === 'on'")
     page.reload()
     assert rows.count() == 130
     ctx.close()
@@ -892,4 +902,25 @@ def test_show_more_adds_the_next_books_to_the_same_list_and_keeps_them(browser, 
     page.click("a.morelink")
     page.wait_for_url("**/?show=200#b-l029")
     assert page.locator("table.books tbody tr").count() == 130
+    ctx.close()
+
+
+def test_the_browser_refuses_nothing_the_page_does_itself(browser, base_url):
+    """The rules sent with every page (Content-Security-Policy) leave the page's own script, style, fonts and pictures alone."""
+    ctx, page = new_page(browser, base_url)
+    refused = []
+    page.on("console", lambda m: refused.append(m.text) if "Content Security Policy" in m.text else None)
+    page.reload()
+    page.select_option("#sort", "title")  # the list comes in the new order by itself
+    page.wait_for_url("**sort=title**")
+    page.locator("a.details").first.click()
+    page.locator("#details .dbody *").first.wait_for()
+    for path in ("/settings", "/admin", "/static/favicon.svg"):
+        page.goto(base_url + path)
+    page.goto(base_url)
+    # And it does refuse what is not the page's own.
+    assert refused == []
+    page.evaluate("document.body.insertAdjacentHTML('beforeend', '<img src=x onerror=\"window.__ran = 1\">')")
+    page.wait_for_timeout(300)
+    assert page.evaluate("window.__ran") is None and refused
     ctx.close()

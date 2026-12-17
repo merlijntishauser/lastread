@@ -13,6 +13,7 @@ import re
 import shutil
 import socket
 import sqlite3
+import stat
 import threading
 import time
 from types import SimpleNamespace
@@ -800,3 +801,25 @@ def test_a_redirect_is_never_followed_with_the_upload_token():
         srv.shutdown()
         srv.server_close()
     assert seen == [("/collection", "Bearer tok")] * 2  # asked twice, and /login never
+
+
+def test_the_tools_folder_is_the_readers_alone_also_when_it_was_there_already(home):
+    """Made by hand, copied from another computer, or from before: a folder
+    others can look into keeps the books, the log and the settings open to them."""
+    state = home / "state"
+    state.mkdir()
+    state.chmod(0o755)
+    config.save(config.Config(webhook_url="https://example.org/hook/a-secret-in-the-address"))
+    assert stat.S_IMODE(state.stat().st_mode) == 0o700
+    assert stat.S_IMODE((state / "config.toml").stat().st_mode) == 0o600
+    state.chmod(0o750)
+    runner.sync(FakeComputer(home / "Volumes"), config.Config(set_up=True))
+    assert stat.S_IMODE(state.stat().st_mode) == 0o700
+
+
+def test_a_folder_that_cannot_be_closed_to_others_is_still_used(home, monkeypatch):
+    (home / "state").mkdir()
+    (home / "state").chmod(0o755)
+    monkeypatch.setattr(os, "chmod", lambda *a, **kw: (_ for _ in ()).throw(PermissionError("not the owner")))
+    config.save(config.Config())
+    assert config.load().set_up
