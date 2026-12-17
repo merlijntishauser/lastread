@@ -92,9 +92,9 @@ One package, `lastread`, under `src/`:
   `web/strings.py`, in plain words. Colours are held to WCAG 2.2 AA by
   `tests/test_design_tokens.py`. The page has to keep working without
   JavaScript and on a phone.
-- **A new dependency or a version bump** fails `tests/test_licences.py`
-  until its licence is in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
-  Permissive licences only.
+- **A new dependency**, or a version under another licence, fails
+  `tests/test_licences.py` until its licence is in
+  [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). Permissive licences only.
 - **Style:** `ruff format` and `ruff check` decide; lines up to 140.
   Comments say why, not what.
 - **Commit messages** say what changed and why, in a sentence someone can

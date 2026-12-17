@@ -2,6 +2,7 @@
 in it: the licence is there, everything that is not the project's own has
 its notice next to it, and the list of what gets installed is the real one."""
 
+import importlib.metadata
 import pathlib
 import re
 import tomllib
@@ -52,26 +53,32 @@ def test_the_page_carries_no_pictures_but_its_own_icon():
     assert sorted(p.name for p in STATIC.iterdir() if p.is_file()) == ["apple-touch-icon.png", "favicon.svg", "kobo.css", "kobo.js"]
 
 
-def installed_with_it() -> dict[str, str]:
-    """The packages a user gets, from the lock file: name -> version."""
+def installed_with_it() -> set[str]:
+    """The names of the packages a user gets, from the lock file."""
     packages = {p["name"]: p for p in tomllib.loads((ROOT / "uv.lock").read_text())["package"]}
-    seen: dict[str, str] = {}
+    seen: set[str] = set()
     todo = [d["name"] for d in packages["lastread"].get("dependencies", [])]
     while todo:
         name = todo.pop()
         if name not in seen:
-            seen[name] = packages[name]["version"]
+            seen.add(name)
             todo += [d["name"] for d in packages[name].get("dependencies", [])]
     return seen
 
 
 def test_the_list_of_what_is_installed_next_to_it_is_the_real_one():
-    listed = {m[0]: (m[1], m[2]) for m in re.findall(r"^\| ([a-z0-9-]+) \| ([0-9][^ |]*) \| ([^|]+?) \|$", NOTICES, re.M)}
+    """With the licence each package declares in the version the lock pins: a
+    newer version under the same licence changes nothing here (Dependabot
+    brings one each week), one under another licence does."""
+    section = NOTICES.split("## Installed next to it")[1].split("\n## ")[0]
+    listed = dict(re.findall(r"^\| ([a-z0-9-]+) \| ([^|]+?) \|$", section, re.M))
     real = installed_with_it()
     assert len(real) > 10
-    assert {n: v for n, (v, _) in listed.items()} == real  # a new package or version: look up its licence, then update the table
+    assert set(listed) == real  # a new package: look up its licence, then add it to the table
     permissive = re.compile(r"^(MIT|MIT-0|BSD-3-Clause|BSD-2-Clause|Apache-2\.0|PSF-2\.0|ISC)( OR (MIT|BSD-3-Clause|Apache-2\.0))?$")
-    for name, (_, licence) in listed.items():
+    for name, licence in listed.items():
+        about = importlib.metadata.metadata(name)
+        assert licence == (about.get("License-Expression") or about.get("License")), name
         assert permissive.match(licence), f"{name}: {licence} needs a look before it is passed on"
 
 
