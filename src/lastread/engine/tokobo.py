@@ -40,7 +40,7 @@ import zipfile
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
-from . import epub
+from . import epub, files
 from .kobo_db import GONE, ONBOARD
 
 log = logging.getLogger(__name__)
@@ -681,9 +681,7 @@ def _keep(state_dir: str, remembered: dict) -> None:
                     return
         except OSError:
             pass
-        with open(path + ".tmp", "w") as fh:
-            fh.write(text)
-        os.replace(path + ".tmp", path)
+        files.replace(path, text)
 
 
 def _now() -> str:

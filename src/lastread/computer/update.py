@@ -26,6 +26,7 @@ import time
 import urllib.request
 
 from .. import __version__
+from ..engine import files
 from . import config, macos
 
 LATEST = "https://api.github.com/repos/merlijntishauser/lastread/releases/latest"
@@ -130,10 +131,7 @@ def _ask_and_keep(fetch, clock) -> tuple[str, str]:
 
 
 def _keep(data: dict) -> None:
-    tmp = _path() + ".tmp"
     try:
-        with open(tmp, "w") as fh:
-            json.dump(data, fh)
-        os.replace(tmp, _path())
+        files.replace(_path(), json.dumps(data))
     except OSError as ex:
         log.info("could not keep the answer about a newer version: %s", ex)

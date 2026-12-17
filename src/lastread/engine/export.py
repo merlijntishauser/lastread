@@ -17,10 +17,9 @@ and the engine does not reach into that.
 from __future__ import annotations
 
 import json
-import os
 import sqlite3
 
-from . import state
+from . import files, state
 
 FORMAT = 1
 KOBO_STATUS = {0: "unread", 1: "reading", 2: "finished"}
@@ -91,16 +90,7 @@ def document(con: sqlite3.Connection, reader: str, tool: str, summary: dict) -> 
 def write(path: str, data: dict) -> None:
     """To `path`, readable by its owner only, and whole or not at all: a
     dashboard that reads the file mid-sync sees the old one, never half."""
-    tmp = f"{path}.{os.getpid()}.tmp"
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            fh.write(text(data))
-        os.replace(tmp, path)
-    except BaseException:
-        if os.path.exists(tmp):
-            os.unlink(tmp)
-        raise
+    files.replace(path, text(data))
 
 
 def text(data: dict) -> str:

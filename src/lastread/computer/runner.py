@@ -21,7 +21,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime
 
 from .. import ISSUES, __version__, logs
-from ..engine import collection, epub, export, hardcover, job, kobo_db, state, tokobo
+from ..engine import collection, epub, export, files, hardcover, job, kobo_db, state, tokobo
 from ..server import accounts, stats
 from ..term import FAIL, NOTE, OK, WARN, Row, plural
 from . import config, history, kobos, page, remote, webhook
@@ -82,9 +82,7 @@ def remember(out: Outcome) -> Outcome:
     if out.message:
         path = os.path.join(config.state_dir(), "last-message.txt")
         try:  # after the sync's own guard: a full disk here must not undo what the sync did
-            with open(path + ".tmp", "w") as fh:
-                fh.write(f"{out.title}\n{out.message}\n\n{datetime.now():%-d %b %Y, %H:%M}\n")
-            os.replace(path + ".tmp", path)
+            files.replace(path, f"{out.title}\n{out.message}\n\n{datetime.now():%-d %b %Y, %H:%M}\n")
         except OSError as ex:
             log.warning("could not keep the last message: %s", ex)
     return out

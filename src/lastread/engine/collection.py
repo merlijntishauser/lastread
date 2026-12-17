@@ -51,6 +51,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from urllib.parse import quote
 
+from . import files
+
 # DbVersion.version values this code has been seen working against, with the
 # Kobo software version of the device it was seen on.
 KNOWN_VERSIONS = {222: "6.0.274403"}
@@ -225,9 +227,7 @@ def _keep_ids(path: str, ids: set[str]) -> None:
         with contextlib.suppress(FileNotFoundError):
             os.unlink(path)
         return
-    with open(path + ".tmp", "w") as fh:
-        fh.write("\n".join(sorted(ids)))
-    os.replace(path + ".tmp", path)
+    files.replace(path, "\n".join(sorted(ids)))
 
 
 def _forget(path: str, shelf_id: str) -> None:

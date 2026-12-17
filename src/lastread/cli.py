@@ -138,7 +138,7 @@ from datetime import datetime
 from urllib.parse import quote
 
 from . import __version__, term
-from .engine import kobo_db, state, tokobo
+from .engine import files, kobo_db, state, tokobo
 from .env import env
 from .term import FAIL, NOTE, OK, WARN, Row, plural
 
@@ -1336,9 +1336,7 @@ def _server_cover(server, path: str, fetch: bool) -> str:
         with open(none, "w"):
             pass
         return ""
-    with tempfile.NamedTemporaryFile(dir=folder, delete=False) as out:
-        out.write(data)
-    os.replace(out.name, file)
+    files.replace(file, data)
     return file
 
 

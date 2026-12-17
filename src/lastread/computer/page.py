@@ -35,7 +35,7 @@ import sys
 import threading
 import time
 
-from ..engine import oauth
+from ..engine import files, oauth
 from . import config
 from .platform import HARDCOVER, Computer
 
@@ -252,10 +252,7 @@ def serve() -> None:
     def announce():
         while not server.started and not server.should_exit:
             time.sleep(0.05)
-        tmp = _info_path() + ".tmp"
-        with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as fh:
-            json.dump({"port": port, "pid": os.getpid()}, fh)
-        os.replace(tmp, _info_path())
+        files.replace(_info_path(), json.dumps({"port": port, "pid": os.getpid()}))
 
     def forget():
         try:

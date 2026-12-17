@@ -16,6 +16,7 @@ import logging
 import os
 from datetime import datetime
 
+from ..engine import files
 from . import config
 
 FILE = "history.jsonl"
@@ -40,10 +41,7 @@ def record(ok: bool, title: str, message: str, trigger: str = "", now=None) -> N
     }
     try:
         kept = _lines()[-(KEPT - 1) :]
-        tmp = _path() + ".tmp"
-        with open(tmp, "w") as fh:
-            fh.writelines(json.dumps(x) + "\n" for x in [*kept, line])
-        os.replace(tmp, _path())
+        files.replace(_path(), "".join(json.dumps(x) + "\n" for x in [*kept, line]))
     except OSError as ex:
         log.warning("could not keep this sync in %s: %s", FILE, ex)
 

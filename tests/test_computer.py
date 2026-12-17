@@ -340,11 +340,34 @@ def test_a_kobo_unplugged_right_after_its_collection_was_written_is_no_failure(h
     assert members(db) == {BOOKS[0]} and len(calls) == 2
 
 
+def test_a_kobo_unplugged_while_it_is_copied_is_not_taken_for_sent(home, server, monkeypatch):
+    plug_in(home)
+    mac = FakeComputer(home / "Volumes")
+    register(server, mac)
+    cfg, real = config.Config(server=server.url), runner.copy_database
+
+    def unplugged(db, folder):
+        raise OSError(5, "Input/output error")
+
+    monkeypatch.setattr(runner, "copy_database", unplugged)
+    out = runner.sync(mac, cfg)
+    assert not out.ok and out.about == "Kobo" and out.message.startswith("The Kobo was unplugged during the sync.")
+    assert uploads(server) == 0
+    monkeypatch.setattr(runner, "copy_database", real)
+    assert runner.sync(mac, cfg).message == "9 books updated." and uploads(server) == 1
+
+
+def test_server_mode_without_its_token_says_what_to_do(home, server):
+    plug_in(home)
+    out = runner.sync(FakeComputer(home / "Volumes"), config.Config(server=server.url))
+    assert (out.ok, out.about) == (False, "Setup") and out.message == "No upload token on this computer; run `lastread setup` again."
+
+
 def test_a_last_message_that_cannot_be_kept_does_not_undo_the_sync(home, server):
     plug_in(home)
     mac = FakeComputer(home / "Volumes")
     register(server, mac)
-    os.makedirs(home / "state" / "last-message.txt.tmp")  # stands in for a full disk: the write fails
+    os.makedirs(home / "state" / "last-message.txt")  # stands in for a full disk: the write fails
     out = runner.sync(mac, config.Config(server=server.url))
     assert (out.ok, out.message) == (True, "9 books updated.")
     assert history.syncs()[0]["ok"] and "could not keep the last message" in open(home / "state" / "agent.log").read()

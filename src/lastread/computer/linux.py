@@ -23,6 +23,7 @@ import os
 import shutil
 import subprocess
 
+from ..engine import files
 from . import config
 from .platform import Computer
 
@@ -83,10 +84,7 @@ class Linux(Computer):
             except FileNotFoundError:
                 pass
             return
-        tmp = self._secrets_file + ".tmp"
-        with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as fh:
-            json.dump(data, fh)
-        os.replace(tmp, self._secrets_file)
+        files.replace(self._secrets_file, json.dumps(data))
 
     def _keyring(self, verb: str, name: str, value: str | None = None):
         """secret-tool lookup | store | clear for this secret; None when
@@ -108,21 +106,21 @@ class Linux(Computer):
     def set_secret(self, name: str, value: str) -> None:
         if not value or "\n" in value:
             raise ValueError("this secret cannot be kept")
-        files = self._file_secrets()
+        kept = self._file_secrets()
         r = self._keyring("store", name, value)
         if r is not None and r.returncode == 0:
             back = self._keyring("lookup", name)
             if back is not None and back.returncode == 0 and back.stdout.strip() == value:
-                if files.pop(name, None) is not None:  # one place only
-                    self._write_file_secrets(files)
+                if kept.pop(name, None) is not None:  # one place only
+                    self._write_file_secrets(kept)
                 return
-        files[name] = value  # no keyring that works from here: the private file
-        self._write_file_secrets(files)
+        kept[name] = value  # no keyring that works from here: the private file
+        self._write_file_secrets(kept)
 
     def delete_secret(self, name: str) -> None:
-        files = self._file_secrets()
-        if files.pop(name, None) is not None:
-            self._write_file_secrets(files)
+        kept = self._file_secrets()
+        if kept.pop(name, None) is not None:
+            self._write_file_secrets(kept)
         self._keyring("clear", name)
 
     def secret_place(self, name: str) -> str:

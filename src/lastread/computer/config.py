@@ -30,6 +30,8 @@ import sys
 import tomllib
 from dataclasses import dataclass
 
+from ..engine import files
+
 APP = "kobo-hardcover-sync"
 
 
@@ -135,10 +137,7 @@ def save(c: Config) -> None:
         lines.append("to_kobo_collection_name = " + _quote(c.to_kobo_collection_name))
     if not c.check_for_updates:
         lines.append("check_for_updates = false")
-    tmp = c.path + ".tmp"
-    with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as fh:  # a webhook's address can hold a secret
-        fh.write("\n".join(lines) + "\n")
-    os.replace(tmp, c.path)
+    files.replace(c.path, "\n".join(lines) + "\n")
     c.set_up = True
 
 

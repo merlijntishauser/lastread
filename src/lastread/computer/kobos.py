@@ -22,6 +22,7 @@ import re
 import sqlite3
 from datetime import UTC, datetime
 
+from ..engine import files
 from ..engine.kobo_db import Device
 from . import config
 
@@ -52,11 +53,7 @@ def _read(state_dir: str) -> dict | None:
 
 def _write(state_dir: str, record: dict) -> None:
     config.private(state_dir)
-    tmp = _path(state_dir) + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as fh:
-        json.dump(record, fh, indent=1, sort_keys=True)
-        fh.write("\n")
-    os.replace(tmp, _path(state_dir))
+    files.replace(_path(state_dir), json.dumps(record, indent=1, sort_keys=True) + "\n")
 
 
 def _from_before(state_dir: str) -> dict:

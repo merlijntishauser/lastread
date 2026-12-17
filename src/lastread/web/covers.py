@@ -19,10 +19,11 @@ from __future__ import annotations
 import hashlib
 import os
 import re
-import tempfile
 import time
 import urllib.error
 import urllib.request
+
+from ..engine import files
 
 CDN = os.environ.get("KHS_COVER_URL") or "https://cdn.kobo.com/book-images/{id}/{size}/False/image.jpg"
 # width/height/quality as Kobo's CDN takes them. "large" is for the lightbox:
@@ -72,20 +73,7 @@ def own_path(data_dir: str, content_id: str) -> str | None:
 def keep_own(data_dir: str, content_id: str, data: bytes) -> None:
     """Keep the picture of the book's own EPUB: a JPEG, or a PNG (epub.cover)."""
     os.makedirs(os.path.join(data_dir, OWN), exist_ok=True)
-    _write(_own(data_dir, content_id) + (".png" if data.startswith(b"\x89PNG") else ".jpg"), data)
-
-
-def _write(path: str, data: bytes) -> None:
-    """Whole or not at all: one temporary file per call, as the page's threads fetch at once."""
-    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=f".{os.path.basename(path)}.", suffix=".tmp")
-    try:
-        with os.fdopen(fd, "wb") as fh:
-            fh.write(data)
-        os.replace(tmp, path)
-    except OSError:
-        if os.path.exists(tmp):
-            os.unlink(tmp)
-        raise
+    files.replace(_own(data_dir, content_id) + (".png" if data.startswith(b"\x89PNG") else ".jpg"), data)
 
 
 def cover_path(data_dir: str, image_id: str, size: str = "thumb") -> str | None:
@@ -111,7 +99,7 @@ def cover_path(data_dir: str, image_id: str, size: str = "thumb") -> str | None:
     if data is None:
         open(missing, "w").close()
         return None
-    _write(path, data)
+    files.replace(path, data)
     if os.path.exists(missing):
         os.unlink(missing)
     return path
