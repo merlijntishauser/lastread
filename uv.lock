@@ -603,7 +603,7 @@ wheels = [
 
 [[package]]
 name = "lastread"
-version = "0.34.0.dev0"
+version = "0.34.0"
 source = { editable = "." }
 dependencies = [
     { name = "cryptography" },
