@@ -786,17 +786,22 @@ struct OverviewSections: View {
                 Button("It is mine") { model.sayKobo(kobo, mine: true) }  // said to be someone else's before: a change of mind
             }
         } else if check.state == "fail" || check.state == "warn" {
-            switch check.what {
-            case "Setup", "Upload token":
+            switch check.action {  // named by the check itself: its words are for a reader, and change
+            case "set-up":
                 Button("Set up") { model.settingUp = true }
-            case "Trigger":
+            case "trigger":
                 Button("Open Login Items") { SMAppService.openSystemSettingsLoginItems() }
-            case "Hardcover" where model.status?.mode == "local":  // not connected, or no longer usable
+            case "connect":  // Hardcover no longer takes the token
                 Button("Connect…") { model.connect() }
-            case "Database" where check.found.contains("does not let"):
+            case "access":
                 Button("Open Privacy") { if let url = URL(string: privacySettings) { NSWorkspace.shared.open(url) } }
-            case _ where check.todo.contains("on the page"):  // connecting to Hardcover, a match, the collection's name
+            case "page":  // the collection's name
                 Button(model.pageTitle) { openThePage() }
+            case "books":  // those that wait for a match
+                Button("Show books") {
+                    model.filter = "needs_match"
+                    model.pane = .books
+                }
             default:
                 EmptyView()
             }

@@ -59,6 +59,7 @@ struct Check: Codable, Equatable, Identifiable {
     let state: String  // "ok", "note", "warn", "fail"
     let found: String
     let todo: String
+    var action = ""  // what mends it, when the tool can name it (doctor.ACTIONS): the Overview's button
 
     var id: String { group + what }
 }

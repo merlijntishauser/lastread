@@ -174,7 +174,8 @@ started in three ways:
   on. In local mode the arrows carry the counts of `status --json`: the
   books from the Kobo, what the next sync sends, the collection. A click
   on a link shows its checks, with a button where the app can mend what
-  a check found; the first link that needs something is open by itself.
+  a check found (the check names it, as `action`; the app does not read its
+  words for that); the first link that needs something is open by itself.
   While a sync runs (`sync --trigger app --steps`) a red line sweeps along
   the arrow it works on, the links it passed get their marks, and the
   steps are listed under the chain. Books, in local mode, is the page's

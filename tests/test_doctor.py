@@ -168,6 +168,21 @@ def test_in_the_app_what_to_do_names_its_buttons_not_commands(home):
     assert not [c for c in checks if "`lastread" in c.found + c.todo]
 
 
+def test_a_check_names_what_mends_it_for_a_program_that_has_a_button_for_it(home):
+    """The Mac app chose its button by words in what a check found and in
+    what to do. Those are for a reader and get reworded: the button of
+    Matches went that way. The check names it now."""
+    mac = FakeComputer(home / "Volumes")
+    mac.in_app = True
+    assert found(doctor.computer_checks(mac), "Setup").action == "set-up"
+    config.save(config.Config())
+    checks = doctor.computer_checks(mac)
+    assert {c.what: c.action for c in checks if c.action} == {"Trigger": "trigger"}  # a note has nothing to mend
+    config.save(config.Config(server="https://kobo.example.org"))
+    assert found(doctor.computer_checks(mac), "Upload token").action == "set-up"
+    assert {c.action for c in checks} <= {"", *doctor.ACTIONS}
+
+
 @pytest.mark.parametrize(
     "kind, state_, said",
     [
@@ -184,6 +199,7 @@ def test_what_hardcover_says_about_the_token(kind, state_, said):
 
     c = doctor.hardcover_check(TOKEN, "there", client=Says())
     assert (c.state, c.found) == (state_, said)
+    assert c.action == ("connect" if state_ == "fail" else "")  # a new connection does not mend the network
     none = doctor.hardcover_check("", "Add one there.")
     assert (none.state, none.todo) == ("note", "Add one there.")
 
@@ -200,6 +216,7 @@ def test_books_that_wait_for_a_match_or_failed_and_a_run_that_stopped(home):
     con.commit()
     checks = doctor.computer_checks(mac, LOCAL, client=hc)
     assert found(checks, "Matches").found == "1 book switched on has no Hardcover match yet and cannot sync."
+    assert found(checks, "Matches").action == "books"
     assert found(checks, "Errors").found == "2 books could not be sent at the last sync."
     assert found(checks, "Last run").state == "warn" and "stopped: Hardcover does not accept your token." in found(checks, "Last run").found
     assert doctor.problems(checks) == 0 and doctor.summary(checks) == "3 warnings: their lines say what to do."
@@ -252,6 +269,7 @@ def test_the_collection_wanted_and_what_is_on_the_kobo(home):
     theirs = found(doctor.computer_checks(mac, LOCAL, client=hc), "Collection")
     assert theirs.state == "warn" and "was not made by this tool, so it is left alone" in theirs.found
     assert theirs.todo == "Choose another name on the page, under Settings, or remove that collection on the Kobo."
+    assert theirs.action == "page"
 
 
 @pytest.mark.parametrize(
@@ -271,6 +289,7 @@ def test_a_kobo_that_cannot_be_read(home, monkeypatch, error, said):
     monkeypatch.setattr(runner, "copy_database", refuse)
     checks = doctor.computer_checks(mac, LOCAL, client=hc, by_hand=False)
     assert (found(checks, "Database").state, found(checks, "Database").found) == ("fail", said)
+    assert found(checks, "Database").action == ("access" if isinstance(error, PermissionError) else "")
     assert doctor.problems(checks) == 1 and "Collection" not in [c.what for c in checks]
     # The sync says the same thing.
     monkeypatch.setattr(runner, "fingerprint", lambda db: (_ for _ in ()).throw(error))

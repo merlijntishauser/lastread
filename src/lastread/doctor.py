@@ -37,6 +37,12 @@ GROUPS = {
     KOBO: ("Kobo", "Database", "Kobo software", "Collection", "Folder collection", "Backups", "Computers", "Computer"),
     HARDCOVER: ("Token", "Hardcover", "Books", "Sending", "Matches", "Errors", "Last run"),
 }
+# What mends a check, by name. The Mac app has a button for each (Window.swift,
+# held to this list by a test): set this computer up, let the trigger start the
+# tool, connect to Hardcover, let the tool read the Kobo, the page, the books
+# that wait for a match.
+SET_UP, TRIGGER, CONNECT, ACCESS, PAGE, BOOKS = ACTIONS = ("set-up", "trigger", "connect", "access", "page", "books")
+
 ON_THE_COMPUTER = "The Kobo itself is checked on the computer it is plugged into: run `lastread doctor` there."
 
 
@@ -46,6 +52,7 @@ class Check:
     state: str  # OK: fine. NOTE: worth knowing, nothing to mend. WARN: something works less well. FAIL: syncing does not work.
     found: str  # what was found, a sentence
     todo: str = ""  # what to do, when there is something to do
+    action: str = ""  # what mends it, one of ACTIONS, for a program that has a button for it; the words above are for a reader
 
 
 def problems(checks: list[Check]) -> int:
@@ -75,7 +82,7 @@ def hardcover_check(token: str, add_one: str, client=None, run_out: bool = False
     except hardcover.HardcoverError as ex:
         # Not reachable, or too many requests: Hardcover's side or the network, and it passes.
         passing = ex.kind in ("unreachable", "rate")
-        return Check("Hardcover", WARN if passing else FAIL, f"{ex}.")
+        return Check("Hardcover", WARN if passing else FAIL, f"{ex}.", action="" if passing else CONNECT)
     name = str(who.get("username") or "")
     whose = f": it is @{name}'s" if name else ""
     return Check("Hardcover", OK, f"Hardcover is reachable and accepts the token{whose}.")
@@ -141,6 +148,7 @@ def reader_checks(con, reader: str, has_token: bool, where: str = "page") -> lis
                 WARN,
                 f"{_books(waiting)} switched on {_verb(waiting, 'has', 'have')} no Hardcover match yet and cannot sync.",
                 SAID["match"][where],
+                BOOKS,
             )
         )
     failed = sum(1 for b in on if b["hc_error"])
@@ -224,10 +232,12 @@ def computer_checks(computer, cfg=None, client=None, opener=None, by_hand: bool 
     try:
         cfg = cfg or config.load()
     except config.Broken as ex:
-        return [Check("Setup", FAIL, str(ex), _said(computer, "", "Then choose Set up."))]
+        return [Check("Setup", FAIL, str(ex), _said(computer, "", "Then choose Set up."), SET_UP)]
     folder = config.state_dir()
     if not cfg.mode:
-        return [Check("Setup", FAIL, "This computer is not set up yet.", _said(computer, "Run `lastread setup`.", "Choose Set up."))]
+        return [
+            Check("Setup", FAIL, "This computer is not set up yet.", _said(computer, "Run `lastread setup`.", "Choose Set up."), SET_UP)
+        ]
     out = [
         Check(
             "Setup",
@@ -238,7 +248,10 @@ def computer_checks(computer, cfg=None, client=None, opener=None, by_hand: bool 
 
     works, said = computer.trigger_state()
     until = _said(computer, "run `lastread sync`", "choose Sync now")
-    out.append(Check("Trigger", OK if works else WARN, said, "" if works else f"Until then, {until} with the Kobo plugged in."))
+    if works:
+        out.append(Check("Trigger", OK, said))
+    else:
+        out.append(Check("Trigger", WARN, said, f"Until then, {until} with the Kobo plugged in.", TRIGGER))
 
     if os.path.isdir(folder) and os.access(folder, os.W_OK | os.X_OK):
         out.append(Check("Folder", OK, f"The tool's folder is {folder}."))
@@ -257,7 +270,7 @@ def computer_checks(computer, cfg=None, client=None, opener=None, by_hand: bool 
         token = computer.secret(UPLOAD)
         if not token:
             again = _said(computer, "Run `lastread setup` again.", "Choose Set up.")
-            out.append(Check("Upload token", FAIL, "No upload token on this computer.", again))
+            out.append(Check("Upload token", FAIL, "No upload token on this computer.", again, SET_UP))
         else:
             digest = hashlib.sha256(token.encode()).hexdigest()
             out.append(Check("Upload token", OK, f"Present, kept in {computer.secret_place(UPLOAD)}; its hash starts with {digest[:8]}."))
@@ -392,7 +405,8 @@ def kobo_checks(computer, cfg, wanted: str | None, collection_dir: str, kobo_db_
         try:
             copy = runner.copy_database(db, tmp)
         except OSError as ex:
-            return [*out, Check("Database", FAIL, runner.unreadable(computer, ex, by_hand)), _backups(collection_dir)]
+            lets = ACCESS if isinstance(ex, PermissionError) else ""  # the computer does not let it: its settings do
+            return [*out, Check("Database", FAIL, runner.unreadable(computer, ex, by_hand), action=lets), _backups(collection_dir)]
         try:
             with contextlib.closing(kobo_db.open_db(copy, allow_user_table=True)) as con:  # the copy never leaves this folder
                 n = len(kobo_db.read_books(con))
@@ -455,6 +469,7 @@ def _collection(copy: str, db: str, wanted: str | None, collection_dir: str) -> 
             WARN,
             f"A collection named '{wanted}' is on this Kobo and was not made by this tool, so it is left alone.",
             "Choose another name on the page, under Settings, or remove that collection on the Kobo.",
+            PAGE,
         )
     if not os.access(db, os.W_OK):
         return Check(

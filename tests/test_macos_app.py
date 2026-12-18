@@ -261,6 +261,14 @@ def test_the_chain_is_built_from_doctors_groups_and_the_steps_of_a_sync():
         assert f'"{step}"' in steps and f'"{step}"' in chain, step
 
 
+def test_the_overview_takes_a_checks_button_from_what_the_check_names():
+    """Not from words in what it found or in what to do: those are for a
+    reader. And a button for every action the tool can name, and no other."""
+    fix = (MACOS / "Window.swift").read_text().split("private func fix(_ check: Check)")[1].split("\n    }\n")[0]
+    assert "check.todo" not in fix and "check.found" not in fix
+    assert sorted(re.findall(r'case "([a-z-]+)":', fix)) == sorted(doctor.ACTIONS)
+
+
 def test_the_app_stops_a_process_only_through_the_way_that_asks_whether_it_runs():
     """Foundation raises, and the app goes down, when a process that never
     started is terminated: a sign-in whose tool could not be started, then

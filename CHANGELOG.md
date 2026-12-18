@@ -7,6 +7,13 @@ minor version may change behaviour; the notes will say so.
 
 ## Unreleased
 
+### Fixed
+
+- **Mac app: the check of books without a match has a button again**, *Show
+  books*, which lists them. It had lost the one it had when its words changed.
+- **Mac app: no *Connect…* when Hardcover cannot be reached** or has had its
+  requests for the day: connecting again mends neither.
+
 ## 0.34.0 - 2026-12-18
 
 ### Changed

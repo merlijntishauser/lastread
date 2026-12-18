@@ -958,7 +958,7 @@ def _doctor(a, computer) -> None:
                 "summary": doctor.summary(checks),
                 "problems": doctor.problems(checks),
                 "checks": [
-                    {"group": group, "what": c.what, "state": c.state, "found": c.found, "todo": c.todo}
+                    {"group": group, "what": c.what, "state": c.state, "found": c.found, "todo": c.todo, "action": c.action}
                     for group, some in doctor.grouped(checks)
                     for c in some
                 ],
