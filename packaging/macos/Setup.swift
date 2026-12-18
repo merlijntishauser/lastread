@@ -37,18 +37,18 @@ extension WindowModel {
         }
         setupRun = SetupRun(mode: mode, server: server)
         let args = mode == "local" ? ["setup", "--local"] : ["setup", "--server=\(server)"]
-        DispatchQueue.global(qos: .userInitiated).async {
+        aside { () -> (Bool, String, String) in
             let (ok, output) = tool(args)
             var hash = ""
             if ok && mode == "server", case .success(let settings) = answer(SettingsAnswer.self, ["settings", "--json"]) {
                 hash = settings.uploadTokenHash
             }
-            DispatchQueue.main.async {
-                let printed = output.trimmingCharacters(in: .whitespacesAndNewlines)
-                self.setupRun = SetupRun(
-                    working: false, mode: mode, server: server, ok: ok, output: printed, said: ok ? "" : said(NoAnswer(said: printed)), hash: hash)
-                if ok { self.refresh() }  // the status has a mode now; the galley stays until Continue
-            }
+            return (ok, output, hash)
+        } then: { ok, output, hash in
+            let printed = output.trimmingCharacters(in: .whitespacesAndNewlines)
+            self.setupRun = SetupRun(
+                working: false, mode: mode, server: server, ok: ok, output: printed, said: ok ? "" : said(NoAnswer(said: printed)), hash: hash)
+            if ok { self.refresh() }  // the status has a mode now; the galley stays until Continue
         }
     }
 

@@ -92,30 +92,24 @@ extension WindowModel {
     func paste(_ token: String) {
         signInProcess?.stop()
         signInProcess = nil
-        DispatchQueue.global(qos: .userInitiated).async {
-            let (_, output) = tool(["token", "--paste", "--json"], input: token)
+        aside { tool(["token", "--paste", "--json"], input: token) } then: { _, output in
             let json = output.split(separator: "\n").last { $0.hasPrefix("{") }.map(String.init) ?? ""
-            DispatchQueue.main.async {
-                if case .success(let line) = decode(TokenLine.self, json), let done = line.done {
-                    self.signIn?.done = done
-                } else {
-                    self.signIn?.problem = said(NoAnswer(said: output.trimmingCharacters(in: .whitespacesAndNewlines)))
-                }
-                self.refresh()
-                self.tellSettings()
+            if case .success(let line) = decode(TokenLine.self, json), let done = line.done {
+                self.signIn?.done = done
+            } else {
+                self.signIn?.problem = said(NoAnswer(said: output.trimmingCharacters(in: .whitespacesAndNewlines)))
             }
+            self.refresh()
+            self.tellSettings()
         }
     }
 
     /// Go live: from now on a sync sends what the red marks say.
     func goLive() {
-        DispatchQueue.global(qos: .userInitiated).async {
-            let found = answer(SettingsAnswer.self, ["settings", "--set", "live=true", "--json"])
-            DispatchQueue.main.async {
-                if case .failure(let why) = found { self.problem = said(why) }
-                self.refresh(check: false)
-                self.tellSettings()
-            }
+        aside { answer(SettingsAnswer.self, ["settings", "--set", "live=true", "--json"]) } then: { found in
+            if case .failure(let why) = found { self.problem = said(why) }
+            self.refresh(check: false)
+            self.tellSettings()
         }
     }
 

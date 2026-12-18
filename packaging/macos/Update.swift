@@ -94,14 +94,11 @@ final class Updater: NSObject, ObservableObject, URLSessionDownloadDelegate, NSW
         step = "Checking the new version…"
         installing = true
         let version = self.version
-        DispatchQueue.global(qos: .userInitiated).async {
-            let result = Result { try Self.put(image, version: version) }
-            DispatchQueue.main.async {
-                self.installing = false
-                switch result {
-                case .success(let installed): self.restart(installed)
-                case .failure(let why): self.stop((why as? Refusal)?.said ?? why.localizedDescription)
-                }
+        aside { Result { try Self.put(image, version: version) } } then: { result in
+            self.installing = false
+            switch result {
+            case .success(let installed): self.restart(installed)
+            case .failure(let why): self.stop((why as? Refusal)?.said ?? why.localizedDescription)
             }
         }
     }

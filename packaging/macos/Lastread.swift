@@ -148,12 +148,19 @@ func notice(_ line: String) -> (title: String, body: String, picture: String)? {
     return parts.count >= 3 ? (parts[1], parts[2], parts.count == 4 ? parts[3] : "") : nil
 }
 
-/// `update --json`: is there a newer version? Asked on another queue, answered on the main one.
-func lookForUpdate(_ answered: @escaping (Result<UpdateAnswer, NoAnswer>) -> Void) {
+/// The tool takes a moment to start and to answer, so it is asked aside, off the window's thread;
+/// `then` gets what was found on the main thread, where the window is drawn. The one way for a
+/// question whose answer the window shows.
+func aside<T>(_ work: @escaping () -> T, then: @escaping (T) -> Void) {
     DispatchQueue.global(qos: .userInitiated).async {
-        let found = answer(UpdateAnswer.self, ["update", "--json"])
-        DispatchQueue.main.async { answered(found) }
+        let found = work()
+        DispatchQueue.main.async { then(found) }
     }
+}
+
+/// `update --json`: is there a newer version?
+func lookForUpdate(_ answered: @escaping (Result<UpdateAnswer, NoAnswer>) -> Void) {
+    aside({ answer(UpdateAnswer.self, ["update", "--json"]) }, then: answered)
 }
 
 func numbers(_ version: String) -> [Int]? {
@@ -811,21 +818,18 @@ final class App: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelega
         forgetShelf()  // and the widget shows none
         FolderIcon.forget()  // and the EPUB folder looks as it did before
         model?.stop()  // the folder is about to change, or go: no refresh for each file of it
-        DispatchQueue.global(qos: .userInitiated).async {  // the window keeps drawing while the tool removes
-            let (ok, output) = tool(purge ? ["uninstall", "--purge"] : ["uninstall"])
-            DispatchQueue.main.async {
-                let done = NSAlert()
-                done.messageText = ok ? "\(name) no longer syncs on this Mac" : "Not everything was removed"
-                done.informativeText = ok
-                    ? "\(purge ? "What it kept here is deleted. " : "")To remove the app as well, drag it from Applications to the Bin."
-                    : output.replacingOccurrences(of: "lastread: ", with: "")
-                done.addButton(withTitle: "Quit")
-                done.addButton(withTitle: "Show the App in Finder")
-                if done.runModal() == .alertSecondButtonReturn {
-                    NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
-                }
-                NSApp.terminate(nil)
+        aside { tool(purge ? ["uninstall", "--purge"] : ["uninstall"]) } then: { ok, output in  // the window keeps drawing while the tool removes
+            let done = NSAlert()
+            done.messageText = ok ? "\(name) no longer syncs on this Mac" : "Not everything was removed"
+            done.informativeText = ok
+                ? "\(purge ? "What it kept here is deleted. " : "")To remove the app as well, drag it from Applications to the Bin."
+                : output.replacingOccurrences(of: "lastread: ", with: "")
+            done.addButton(withTitle: "Quit")
+            done.addButton(withTitle: "Show the App in Finder")
+            if done.runModal() == .alertSecondButtonReturn {
+                NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
             }
+            NSApp.terminate(nil)
         }
     }
 

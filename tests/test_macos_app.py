@@ -400,6 +400,17 @@ def test_every_window_is_shown_through_the_register():
     assert "Register<" in sources["CheckSamples.swift"]
 
 
+def test_the_tool_is_asked_aside_in_one_way():
+    """A question to the tool goes off the window's thread, and what is done
+    with its answer back on it. `aside` does both; written out at each of
+    fifteen calls, the way back was one more thing to forget."""
+    by_hand = re.compile(
+        r"DispatchQueue\.global\(qos: \.userInitiated\)\.async \{[^\n]*\n(\s+let [^\n]*\n)+\s+DispatchQueue\.main\.async \{"
+    )
+    found = {p.name: len(by_hand.findall(p.read_text())) for p in sorted(MACOS.glob("*.swift"))}
+    assert {name: n for name, n in found.items() if n} == {"Lastread.swift": 1}  # aside itself
+
+
 def test_the_updates_disk_image_is_checked_before_it_is_opened():
     """Opening a disk image hands it to the system's file system code: not
     before it is known to be this project's own."""

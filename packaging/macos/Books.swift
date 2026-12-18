@@ -49,25 +49,22 @@ extension WindowModel {
         if let shown, let n = books?.books.firstIndex(where: { $0.id == id }) { shown(&books!.books[n]) }
         changing.insert(id)
         turns.began()
-        DispatchQueue.global(qos: .userInitiated).async {
-            let found = answer(BookAnswer.self, ["book", id] + args + ["--json"])
-            DispatchQueue.main.async {
-                self.changing.remove(id)
-                let ended = self.turns.ended()
-                switch found {
-                case .success(let changed):
-                    if let n = self.books?.books.firstIndex(where: { $0.id == id }) { self.books?.books[n] = changed.book }
-                    self.status?.books = changed.books
-                    self.books?.tip = changed.tip
-                    self.books?.tips = changed.tips
-                    self.books?.start = changed.start
-                    self.books?.needsYou = changed.needsYou
-                case .failure(let why):
-                    self.problem = said(why)
-                    if ended == .fine { self.loadBooks() }  // back to what the tool has
-                }
-                if case .ask(let covers) = ended { self.loadBooks(covers: covers) }
+        aside { answer(BookAnswer.self, ["book", id] + args + ["--json"]) } then: { found in
+            self.changing.remove(id)
+            let ended = self.turns.ended()
+            switch found {
+            case .success(let changed):
+                if let n = self.books?.books.firstIndex(where: { $0.id == id }) { self.books?.books[n] = changed.book }
+                self.status?.books = changed.books
+                self.books?.tip = changed.tip
+                self.books?.tips = changed.tips
+                self.books?.start = changed.start
+                self.books?.needsYou = changed.needsYou
+            case .failure(let why):
+                self.problem = said(why)
+                if ended == .fine { self.loadBooks() }  // back to what the tool has
             }
+            if case .ask(let covers) = ended { self.loadBooks(covers: covers) }
         }
     }
 
@@ -77,18 +74,14 @@ extension WindowModel {
         let args = ["books", "--sync", sync, "--filter=\(filter)", "--search=\(words)"]  // joined: words can begin with "-"
         let expect = ["--expect", String(shownBooks.count), "--json"]
         turns.began()
-        DispatchQueue.global(qos: .userInitiated).async {
-            let found = answer(BooksAnswer.self, args + expect)
-            let now = answer(StatusAnswer.self, ["status", "--json"])
-            DispatchQueue.main.async {
-                let ended = self.turns.ended()
-                switch found {
-                case .success(let list): if ended == .fine { self.books = list }  // otherwise asked for again: it may miss another change
-                case .failure(let why): self.problem = said(why)
-                }
-                if case .success(let status) = now { self.status = status }
-                if case .ask(let covers) = ended { self.loadBooks(covers: covers) }
+        aside { (answer(BooksAnswer.self, args + expect), answer(StatusAnswer.self, ["status", "--json"])) } then: { found, now in
+            let ended = self.turns.ended()
+            switch found {
+            case .success(let list): if ended == .fine { self.books = list }  // otherwise asked for again: it may miss another change
+            case .failure(let why): self.problem = said(why)
             }
+            if case .success(let status) = now { self.status = status }
+            if case .ask(let covers) = ended { self.loadBooks(covers: covers) }
         }
     }
 

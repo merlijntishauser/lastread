@@ -96,48 +96,44 @@ final class WindowModel: ObservableObject {
             checks = nil
             told = nil
         }
-        DispatchQueue.global(qos: .userInitiated).async {
-            let status = answer(StatusAnswer.self, ["status", "--json"])
-            let history = answer(HistoryAnswer.self, ["history", "--json"])
-            let newer = newerVersion()
-            DispatchQueue.main.async {
-                let was = self.elsewhere
-                switch status {
-                case .success(let found):
-                    self.status = found
-                    self.broken = nil
-                    if let plugged = found.plugged, plugged.whose.isEmpty {
-                        if plugged.id != self.askLater && !self.syncing { self.whoseKobo = plugged }
-                    } else if !isPreview {  // the preview's pictures put the question themselves
-                        self.whoseKobo = nil  // unplugged, or answered elsewhere
-                    }
-                    // Started by the app while this window runs its own Sync now: that one, not one elsewhere.
-                    let started = found.syncing ?? ""
-                    self.elsewhere = self.syncing && started == "app" ? "" : started
-                    self.loadBooks()
-                    self.loadFolder()
-                    self.loadKobo()
-                case .failure(let why):
-                    self.broken = why.said
+        aside {
+            (answer(StatusAnswer.self, ["status", "--json"]), answer(HistoryAnswer.self, ["history", "--json"]), newerVersion())
+        } then: { status, history, newer in
+            let was = self.elsewhere
+            switch status {
+            case .success(let found):
+                self.status = found
+                self.broken = nil
+                if let plugged = found.plugged, plugged.whose.isEmpty {
+                    if plugged.id != self.askLater && !self.syncing { self.whoseKobo = plugged }
+                } else if !isPreview {  // the preview's pictures put the question themselves
+                    self.whoseKobo = nil  // unplugged, or answered elsewhere
                 }
-                if case .success(let found) = history {
-                    self.syncs = found.syncs
-                    self.foldIntoHistory()
-                }
-                if !self.syncing && was.isEmpty && !self.elsewhere.isEmpty {  // a sync this window did not start: said, as the top line shows it
-                    announce(self.elsewhere == "mount" ? "Syncing: started by plugging in the Kobo" : "Syncing: started elsewhere")
-                } else if !was.isEmpty && self.elsewhere.isEmpty, let last = self.syncs.first, last.id != self.elsewhereSince {
-                    // It ended, and History has it: the top line says what it did, as the subtitle promised.
-                    let message = last.message.isEmpty ? "Nothing new." : last.message
-                    self.told = Told(ok: last.ok, message: message, date: last.date ?? Date())
-                    announce("\(last.ok ? "Synced" : "The sync failed"). \(message)")
-                }
-                self.newer = newer
-                self.watch()  // the folder may be there only now, after setup
+                // Started by the app while this window runs its own Sync now: that one, not one elsewhere.
+                let started = found.syncing ?? ""
+                self.elsewhere = self.syncing && started == "app" ? "" : started
+                self.loadBooks()
+                self.loadFolder()
+                self.loadKobo()
+            case .failure(let why):
+                self.broken = why.said
             }
+            if case .success(let found) = history {
+                self.syncs = found.syncs
+                self.foldIntoHistory()
+            }
+            if !self.syncing && was.isEmpty && !self.elsewhere.isEmpty {  // a sync this window did not start: said, as the top line shows it
+                announce(self.elsewhere == "mount" ? "Syncing: started by plugging in the Kobo" : "Syncing: started elsewhere")
+            } else if !was.isEmpty && self.elsewhere.isEmpty, let last = self.syncs.first, last.id != self.elsewhereSince {
+                // It ended, and History has it: the top line says what it did, as the subtitle promised.
+                let message = last.message.isEmpty ? "Nothing new." : last.message
+                self.told = Told(ok: last.ok, message: message, date: last.date ?? Date())
+                announce("\(last.ok ? "Synced" : "The sync failed"). \(message)")
+            }
+            self.newer = newer
+            self.watch()  // the folder may be there only now, after setup
             guard check else { return }
-            let doctor = answer(DoctorAnswer.self, ["doctor", "--json"])
-            DispatchQueue.main.async {
+            aside { answer(DoctorAnswer.self, ["doctor", "--json"]) } then: { doctor in
                 switch doctor {
                 case .success(let found):
                     self.checks = found.checks
@@ -165,13 +161,10 @@ final class WindowModel: ObservableObject {
             return
         }
         if isPreview { return }
-        DispatchQueue.global(qos: .userInitiated).async {
-            let said = tool(["kobo", mine ? "mine" : "not-mine", kobo.id, "--json"])
-            DispatchQueue.main.async {
-                if !said.ok { self.problem = said.output.trimmingCharacters(in: .whitespacesAndNewlines) }
-                self.refresh()
-                if said.ok && mine { self.syncNow() }
-            }
+        aside { tool(["kobo", mine ? "mine" : "not-mine", kobo.id, "--json"]) } then: { said in
+            if !said.ok { self.problem = said.output.trimmingCharacters(in: .whitespacesAndNewlines) }
+            self.refresh()
+            if said.ok && mine { self.syncNow() }
         }
     }
 
@@ -197,32 +190,29 @@ final class WindowModel: ObservableObject {
             return
         }
         let asked = turns.ask()
-        DispatchQueue.global(qos: .userInitiated).async {
-            let found = answer(BooksAnswer.self, covers ? ["books", "--covers", "--json"] : ["books", "--json"])
-            DispatchQueue.main.async {
-                // Not one from before a Sync or State that was set meanwhile (the one with the covers
-                // takes long in server mode): what is there now is asked for then.
-                switch self.turns.answered(asked, covers: covers) {
-                case .show: break
-                case .askAgain: return self.loadBooks(covers: covers)
-                case .leave: return
+        aside { answer(BooksAnswer.self, covers ? ["books", "--covers", "--json"] : ["books", "--json"]) } then: { found in
+            // Not one from before a Sync or State that was set meanwhile (the one with the covers
+            // takes long in server mode): what is there now is asked for then.
+            switch self.turns.answered(asked, covers: covers) {
+            case .show: break
+            case .askAgain: return self.loadBooks(covers: covers)
+            case .leave: return
+            }
+            switch found {
+            case .success(let list):
+                self.booksBroken = nil
+                // The same answer again (most refreshes: a sync wrote the folder, nothing about the books
+                // changed): the table, the widget's shelf and Spotlight are left as they are.
+                if list != self.books {
+                    self.books = list
+                    DispatchQueue.global(qos: .utility).async { indexBooks(list.books) }
                 }
-                switch found {
-                case .success(let list):
-                    self.booksBroken = nil
-                    // The same answer again (most refreshes: a sync wrote the folder, nothing about the books
-                    // changed): the table, the widget's shelf and Spotlight are left as they are.
-                    if list != self.books {
-                        self.books = list
-                        DispatchQueue.global(qos: .utility).async { indexBooks(list.books) }
-                    }
-                    if !covers && !self.coversFetched && list.books.contains(where: { $0.cover.isEmpty }) {
-                        self.coversFetched = true
-                        self.loadBooks(covers: true)
-                    }
-                case .failure(let why):
-                    if self.books == nil { self.booksBroken = why.said }
+                if !covers && !self.coversFetched && list.books.contains(where: { $0.cover.isEmpty }) {
+                    self.coversFetched = true
+                    self.loadBooks(covers: true)
                 }
+            case .failure(let why):
+                if self.books == nil { self.booksBroken = why.said }
             }
         }
     }

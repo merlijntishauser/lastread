@@ -431,7 +431,9 @@ check above never does.
   check holds the app to which list of books it shows around a change
   (`Turns.swift`). Every window is shown through one register
   (`Windows.swift`, `windows.show`): it keeps the app running and in the
-  Dock while the window is open, and forgets it once closed.
+  Dock while the window is open, and forgets it once closed. A question to
+  the tool whose answer the window shows goes through `aside`: asked off
+  the window's thread, answered on it.
 - `KHS_PREVIEW=1 packaging/macos/build.sh ...` builds a preview: its own
   bundle id and name, its own folder
   (`~/Library/Application Support/kobo-hardcover-sync-preview`, to copy a

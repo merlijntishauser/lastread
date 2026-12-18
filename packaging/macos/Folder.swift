@@ -20,22 +20,19 @@ extension WindowModel {
             guard !folderAsking else { return }
             folderAsking = true
         }
-        DispatchQueue.global(qos: .userInitiated).async {
-            let found = answer(ToKoboAnswer.self, ["to-kobo"] + args + ["--json"])
-            DispatchQueue.main.async {
-                if look { self.folderAsking = false }
-                switch found {
-                case .success(let a):
-                    self.folder = a
-                    self.folderBroken = nil
-                    FolderIcon.follow(a.folder, there: a.there)
-                    then(a)
-                case .failure(let why):
-                    if !args.isEmpty {
-                        self.problem = said(why)
-                    } else if self.folder == nil {
-                        self.folderBroken = why.said
-                    }
+        aside { answer(ToKoboAnswer.self, ["to-kobo"] + args + ["--json"]) } then: { found in
+            if look { self.folderAsking = false }
+            switch found {
+            case .success(let a):
+                self.folder = a
+                self.folderBroken = nil
+                FolderIcon.follow(a.folder, there: a.there)
+                then(a)
+            case .failure(let why):
+                if !args.isEmpty {
+                    self.problem = said(why)
+                } else if self.folder == nil {
+                    self.folderBroken = why.said
                 }
             }
         }
@@ -59,18 +56,15 @@ extension WindowModel {
             putting = true
             putSaid = ""
         }
-        DispatchQueue.global(qos: .userInitiated).async {
-            let args = ["put"] + remove.map { "--remove=\($0)" } + (eject ? ["--eject"] : []) + ["--json", "--"] + files
-            let found = answer(PutAnswer.self, args)
-            DispatchQueue.main.async {
-                if change { self.putting = false }
-                switch found {
-                case .success(let a):
-                    self.onKobo = a.ejected ? nil : a
-                    if change { self.putSaid = putLine(a) }
-                case .failure(let why):
-                    if change { self.problem = why.said } else { self.onKobo = nil }  // unplugged between the look and the question
-                }
+        let asked = ["put"] + remove.map { "--remove=\($0)" } + (eject ? ["--eject"] : []) + ["--json", "--"] + files
+        aside { answer(PutAnswer.self, asked) } then: { found in
+            if change { self.putting = false }
+            switch found {
+            case .success(let a):
+                self.onKobo = a.ejected ? nil : a
+                if change { self.putSaid = putLine(a) }
+            case .failure(let why):
+                if change { self.problem = why.said } else { self.onKobo = nil }  // unplugged between the look and the question
             }
         }
     }

@@ -70,19 +70,16 @@ final class SettingsModel: ObservableObject {
 
     private func ask(_ args: [String]) {
         working = true
-        DispatchQueue.global(qos: .userInitiated).async {
-            let found = answer(SettingsAnswer.self, args)
-            DispatchQueue.main.async {
-                self.working = false
-                switch found {
-                case .success(let settings):
-                    self.current = settings
-                    self.problem = nil
-                case .failure(let why):
-                    self.problem = why.said
-                }
-                self.changed()
+        aside { answer(SettingsAnswer.self, args) } then: { found in
+            self.working = false
+            switch found {
+            case .success(let settings):
+                self.current = settings
+                self.problem = nil
+            case .failure(let why):
+                self.problem = why.said
             }
+            self.changed()
         }
     }
 
@@ -92,16 +89,13 @@ final class SettingsModel: ObservableObject {
         _ args: [String], input: String? = nil, done: String, buttons: [String] = ["OK"], then: @escaping (Int) -> Void = { _ in }
     ) {
         working = true
-        DispatchQueue.global(qos: .userInitiated).async {
-            let (ok, output) = tool(args, input: input)
-            DispatchQueue.main.async {
-                self.working = false
-                self.load()
-                if ok {
-                    self.sheet(done, output, buttons, then)
-                } else {
-                    self.sheet("Nothing was changed", output.replacingOccurrences(of: "lastread: ", with: ""), ["OK"]) { _ in }
-                }
+        aside { tool(args, input: input) } then: { ok, output in
+            self.working = false
+            self.load()
+            if ok {
+                self.sheet(done, output, buttons, then)
+            } else {
+                self.sheet("Nothing was changed", output.replacingOccurrences(of: "lastread: ", with: ""), ["OK"]) { _ in }
             }
         }
     }
