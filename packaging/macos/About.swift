@@ -48,9 +48,7 @@ struct AboutView: View {
 extension App {
     /// About Lastread, in a window of its own.
     @objc func showAbout() {
-        NSApp.setActivationPolicy(.regular)
-        NSApp.activate(ignoringOtherApps: true)
-        if let about { return about.makeKeyAndOrderFront(nil) }
+        if windows.front(.about) { return }
         let about = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 680, height: 560),
             styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
@@ -61,11 +59,7 @@ extension App {
         let view = NSHostingView(rootView: AboutView())
         about.contentView = view
         about.setContentSize(view.fittingSize)
-        about.isReleasedWhenClosed = false
-        about.delegate = self
         about.center()
-        self.about = about
-        begin()  // as Help: the app stays while it is open
-        about.makeKeyAndOrderFront(nil)
+        windows.show(.about, about)
     }
 }

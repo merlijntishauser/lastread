@@ -2,7 +2,7 @@
 // samples in packaging/macos/samples, which the tool is held to as well
 // (tests/test_app_answers.py). Built and run by the macos-app job:
 //
-//   swiftc -parse-as-library Model.swift Changelog.swift Turns.swift CheckSamples.swift -o check && ./check samples
+//   swiftc -parse-as-library Model.swift Changelog.swift Turns.swift Windows.swift CheckSamples.swift -o check && ./check samples
 
 import Foundation
 
@@ -160,6 +160,32 @@ struct CheckSamples {
             guard t.answered(list, covers: false) == .show else { return false }
             t.began()
             return t.ended() == .fine
+        }
+        // The register of open windows (Windows.swift): each keeps the app, and the Dock icon, until it is closed.
+        do {
+            final class Pane {}  // stands in for a window
+            var kept = 0  // what the app waits for before it quits
+            var inDock = false
+            var tidied: [String] = []
+            let open = Register<Pane>(keep: { kept += 1 }, release: { kept -= 1 }, dock: { inDock = $0 })
+            func windows(_ name: String, _ fine: Bool) {
+                print("\(fine ? "ok   " : "wrong") windows: \(name)")
+                if !fine { failed = true }
+            }
+            let main = Pane()
+            let update = Pane()
+            open.add(.main, main) { tidied.append("main") }
+            open.add(.update, update) { tidied.append("update") }
+            windows("each one that is open keeps the app, in the Dock", kept == 2 && inDock && open[.update] === update)
+            open.remove(main)
+            windows("the update's keeps the app when the main one closes", kept == 1 && inDock && open[.main] == nil && tidied == ["main"])
+            open.remove(main)
+            windows("one that says twice that it closes is counted once", kept == 1 && tidied == ["main"])
+            open.remove(update)
+            windows("after the last one the app is let go, out of the Dock", kept == 0 && !inDock && tidied == ["main", "update"])
+            open.add(.main, main)
+            open.add(.main, Pane())
+            windows("a name is one window", kept == 1 && open[.main] === main)
         }
         // Open on Hardcover: a web page, and no other kind of address the answer could hold (Model.swift).
         for (address, opens) in [

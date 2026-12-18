@@ -590,7 +590,6 @@ func settingsWindow(_ model: SettingsModel) -> NSWindow {
     }
     let window = NSWindow(contentViewController: tabs)
     window.styleMask = [.titled, .closable]
-    window.isReleasedWhenClosed = false
     model.window = window
     return window
 }

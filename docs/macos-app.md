@@ -429,7 +429,9 @@ check above never does.
   checks that the app reads the sample answers in `packaging/macos/samples`
   (`CheckSamples.swift`), which the tool's tests hold the tool to. The same
   check holds the app to which list of books it shows around a change
-  (`Turns.swift`).
+  (`Turns.swift`). Every window is shown through one register
+  (`Windows.swift`, `windows.show`): it keeps the app running and in the
+  Dock while the window is open, and forgets it once closed.
 - `KHS_PREVIEW=1 packaging/macos/build.sh ...` builds a preview: its own
   bundle id and name, its own folder
   (`~/Library/Application Support/kobo-hardcover-sync-preview`, to copy a

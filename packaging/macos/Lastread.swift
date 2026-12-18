@@ -260,17 +260,53 @@ final class SidebarToolbar: NSObject, NSToolbarDelegate {
     }
 }
 
-final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUserNotificationCenterDelegate {
+/// The app's windows. One shown through here keeps the app running and in the Dock until it is
+/// closed, and is forgotten then: nothing for a new window to remember (Windows.swift counts).
+final class Windows: NSObject {
+    private let open = Register<NSWindow>(
+        keep: { (NSApp.delegate as? App)?.begin() },
+        release: { (NSApp.delegate as? App)?.end() },
+        dock: { NSApp.setActivationPolicy($0 ? .regular : .accessory) })
+
+    subscript(name: WindowName) -> NSWindow? { open[name] }
+
+    /// The window in front, when it is open already.
+    func front(_ name: WindowName) -> Bool {
+        guard let window = open[name] else { return false }
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+        return true
+    }
+
+    /// A new window, shown. `closed` is what only this window has to tidy when it closes.
+    func show(_ name: WindowName, _ window: NSWindow, closed: @escaping () -> Void = {}) {
+        window.isReleasedWhenClosed = false  // the register holds it: released by AppKit as well, it would be freed twice
+        NotificationCenter.default.addObserver(self, selector: #selector(closing(_:)), name: NSWindow.willCloseNotification, object: window)
+        open.add(name, window, closed: closed)
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    @objc private func closing(_ note: Notification) {
+        guard let window = note.object as? NSWindow else { return }
+        NotificationCenter.default.removeObserver(self, name: NSWindow.willCloseNotification, object: window)
+        open.remove(window)
+    }
+}
+
+let windows = Windows()
+
+final class App: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
     let sidebarToolbar = SidebarToolbar()  // a toolbar's delegate is weak; one per window, each keeps its split view
     let helpToolbar = SidebarToolbar()
     var running = 0  // things still to finish before quitting: a sync, the window
-    var window: NSWindow?
+    var window: NSWindow? { windows[.main] }
     var model: WindowModel?
-    var settings: NSWindow?
+    var settings: NSWindow? { windows[.settings] }
     var settingsModel: SettingsModel?
-    var help: NSWindow?
-    var notes: NSWindow?  // Release Notes, from the Help menu (Notes.swift)
-    var about: NSWindow?  // About, the press (About.swift)
+    var help: NSWindow? { windows[.help] }
+    var notes: NSWindow? { windows[.notes] }  // Release Notes, from the Help menu (Notes.swift)
+    var about: NSWindow? { windows[.about] }  // About, the press (About.swift)
     var guide = GuidePlace()
     let guideSearch = GuideSearch()
     /// Started by the launch agent for a plug-in: this process syncs and quits, and opens no window (handOver).
@@ -650,11 +686,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUserNotifi
     }
 
     func showWindow() {
-        if let window {
-            NSApp.activate(ignoringOtherApps: true)
-            window.makeKeyAndOrderFront(nil)
-            return
-        }
+        if windows.front(.main) { return }
         let model = WindowModel(register: { [weak self] in self?.registerAgent() })
         registerTitleFont()
         let window = NSWindow(
@@ -667,36 +699,27 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUserNotifi
         window.toolbar = toolbar
         window.toolbarStyle = .unified
         window.contentView = NSHostingView(rootView: MainView(model: model))
-        window.isReleasedWhenClosed = false
-        window.delegate = self
         window.center()
         window.setFrameAutosaveName("Window")  // not "Main": that one kept the narrower window before the sidebar
-        self.window = window
         self.model = model
-        begin()  // the window keeps the app until it is closed
-        NSApp.setActivationPolicy(.regular)  // a Dock icon and a menu bar while it is open
-        NSApp.mainMenu = mainMenu()
-        NSApp.activate(ignoringOtherApps: true)
-        window.makeKeyAndOrderFront(nil)
+        NSApp.mainMenu = mainMenu()  // shown with the Dock icon, which the window brings
+        windows.show(.main, window) { [weak self] in
+            self?.model?.cancelSignIn()  // the sign-in's tool waits up to 15 minutes for Hardcover: not without its sheet
+            self?.model?.stop()
+            self?.model = nil
+        }
         DispatchQueue.main.async { self.sidebarToolbar.addSeparator(to: window) }  // after the first layout made the split view
         model.refresh()
         model.watch()
     }
 
     @objc func showSettings() {
-        if let settings {
-            NSApp.activate(ignoringOtherApps: true)
-            settings.makeKeyAndOrderFront(nil)
-            return
-        }
+        if windows.front(.settings) { return }
         let model = SettingsModel(changed: { [weak self] in self?.model?.refresh(check: false) }, remove: { [weak self] in self?.removeHere() })
         let settings = settingsWindow(model)
-        settings.delegate = self
         settings.center()
-        self.settings = settings
         settingsModel = model
-        begin()  // like the main window: the app stays while it is open
-        settings.makeKeyAndOrderFront(nil)
+        windows.show(.settings, settings) { [weak self] in self?.settingsModel = nil }
         model.load()
     }
 
@@ -711,33 +734,6 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUserNotifi
 
     func applicationWillTerminate(_ notification: Notification) {
         model?.signInProcess?.stop()  // a quit with the sign-in sheet open: its tool goes too
-    }
-
-    func windowWillClose(_ notification: Notification) {
-        let closing = notification.object as? NSWindow
-        if closing === window {
-            model?.cancelSignIn()  // the sign-in's tool waits up to 15 minutes for Hardcover: not without its sheet
-            model?.stop()
-            model = nil
-            window = nil
-        } else if closing === settings {
-            settingsModel = nil
-            settings = nil
-        } else if closing === help {
-            help = nil
-            guide = GuidePlace()  // the next time it opens as new
-        } else if closing === notes {
-            notes = nil
-        } else if closing === about {
-            about = nil
-        }
-        leaveDock()
-        end()
-    }
-
-    /// No Dock icon and no menu bar once the last window is closed, the update's included.
-    func leaveDock() {
-        if window == nil && settings == nil && help == nil && notes == nil && about == nil && !Updater.shared.open { NSApp.setActivationPolicy(.accessory) }
     }
 
     /// Check for Updates… in the app menu: GitHub now, the answer in a dialog.
@@ -922,10 +918,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUserNotifi
 
     /// The guide, in a window of its own.
     @objc func helpFromMenu() {
-        if let help {
-            NSApp.activate(ignoringOtherApps: true)
-            return help.makeKeyAndOrderFront(nil)
-        }
+        if windows.front(.help) { return }
         let help = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 760, height: 560),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
@@ -936,13 +929,9 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUserNotifi
         help.toolbar = toolbar
         help.toolbarStyle = .unified
         help.contentView = NSHostingView(rootView: HelpView(place: guide))
-        help.isReleasedWhenClosed = false
-        help.delegate = self
         help.center()
         help.setFrameAutosaveName("Help")
-        self.help = help
-        begin()  // as Settings: the app stays while it is open
-        help.makeKeyAndOrderFront(nil)
+        windows.show(.help, help) { [weak self] in self?.guide = GuidePlace() }  // the next time it opens as new
         DispatchQueue.main.async {
             // The guide's search field makes SwiftUI manage this window's toolbar: it drops
             // ours as the window shows. Put back once SwiftUI is done, it stays.
@@ -953,21 +942,15 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUserNotifi
 
     /// Release Notes: what the latest releases changed, in a window of its own.
     @objc func notesFromMenu() {
-        NSApp.setActivationPolicy(.regular)
-        NSApp.activate(ignoringOtherApps: true)
-        if let notes { return notes.makeKeyAndOrderFront(nil) }
+        if windows.front(.notes) { return }
         let notes = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 640, height: 600),
             styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         notes.title = "\(name) Release Notes"
         notes.contentView = NSHostingView(rootView: NotesView(releases: bundledReleases(), running: bundleVersion()))
-        notes.isReleasedWhenClosed = false
-        notes.delegate = self
         notes.center()
         notes.setFrameAutosaveName("Release Notes")
-        self.notes = notes
-        begin()  // as Help: the app stays while it is open
-        notes.makeKeyAndOrderFront(nil)
+        windows.show(.notes, notes)
     }
 
     /// The guide at a topic, searching for what was typed in the Help menu.

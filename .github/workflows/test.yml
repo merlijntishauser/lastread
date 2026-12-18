@@ -90,7 +90,7 @@ jobs:
       - name: The app reads the tool's answers as the tool writes them, and shows the right list of books
         run: |
           swiftc -swift-version 5 -target arm64-apple-macos13.0 -parse-as-library -o "$RUNNER_TEMP/check-samples" \
-            packaging/macos/Model.swift packaging/macos/Changelog.swift packaging/macos/Turns.swift packaging/macos/CheckSamples.swift
+            packaging/macos/Model.swift packaging/macos/Changelog.swift packaging/macos/Turns.swift packaging/macos/Windows.swift packaging/macos/CheckSamples.swift
           "$RUNNER_TEMP/check-samples" packaging/macos/samples
       - name: The app opens an update's disk image only when this project signed it
         env:

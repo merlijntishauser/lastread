@@ -24,8 +24,6 @@ final class Updater: NSObject, ObservableObject, URLSessionDownloadDelegate, NSW
     @Published private(set) var step = ""
     @Published private(set) var fraction: Double?  // the download's part done; nil while it checks or installs
     @Published private(set) var refused: String?
-    private var window: NSWindow?
-    var open: Bool { window != nil }
     private var download: URLSessionDownloadTask?
     private var work: URL?
     private(set) var installing = false  // the check and the swap: not to be broken off, also not by Quit
@@ -33,10 +31,7 @@ final class Updater: NSObject, ObservableObject, URLSessionDownloadDelegate, NSW
 
     // ---------- the start: what can be known before anything is fetched ----------
     func start(_ version: String) {
-        if let window {
-            NSApp.activate(ignoringOtherApps: true)
-            return window.makeKeyAndOrderFront(nil)
-        }
+        if windows.front(.update) { return }
         self.version = version
         refused = nil
         fraction = 0
@@ -184,7 +179,7 @@ final class Updater: NSObject, ObservableObject, URLSessionDownloadDelegate, NSW
 
     func cancel() {
         download?.cancel()
-        window?.close()
+        windows[.update]?.close()
     }
 
     private func cleanUp() {
@@ -199,25 +194,15 @@ final class Updater: NSObject, ObservableObject, URLSessionDownloadDelegate, NSW
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 150), styleMask: [.titled, .closable], backing: .buffered, defer: false)
         window.title = "Update"
         window.contentView = NSHostingView(rootView: UpdateView(updater: self))
-        window.isReleasedWhenClosed = false
-        window.delegate = self
+        window.delegate = self  // for windowShouldClose
         window.center()
-        self.window = window
-        (NSApp.delegate as? App)?.begin()  // as the other windows: the main one can be closed during the download
-        NSApp.activate(ignoringOtherApps: true)
-        window.makeKeyAndOrderFront(nil)
+        windows.show(.update, window) { [weak self] in  // as every window: the main one can be closed during the download
+            self?.download?.cancel()
+            self?.cleanUp()
+        }
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool { !installing }
-
-    func windowWillClose(_ notification: Notification) {
-        download?.cancel()
-        cleanUp()
-        window = nil
-        let app = NSApp.delegate as? App
-        app?.leaveDock()
-        app?.end()
-    }
 }
 
 /// The team of this app's own Developer ID signature: none for a preview or a build signed ad hoc.
