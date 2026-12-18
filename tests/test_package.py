@@ -220,3 +220,13 @@ def test_something_moves_every_kind_of_pin():
     # What it cannot read is a step before each tag.
     steps = (root / "docs" / "releasing.md").read_text().split("## The tag")[0]
     assert "PYTHON_BUILD" in steps and "KEPUBIFY" in steps and "Dependabot" in steps
+
+
+def test_ci_checks_the_disk_image_of_a_release_that_has_one():
+    """A new release has no disk image until the Mac app is signed, which
+    waits for an approval. "The newest release" failed every push until then."""
+    workflow = (pathlib.Path(__file__).parent.parent / ".github" / "workflows" / "test.yml").read_text()
+    assert re.findall(r"gh release download (\S+)", workflow) == ['"$tag"']
+    chosen = re.search(r"tag=\$\(gh api '[^']*/releases\?[^']*' --jq '([^']+)'\)", workflow)
+    assert chosen and "select(any(.assets[]" in chosen[1] and "dmg" in chosen[1]
+    assert 'test -n "$tag" ||' in workflow  # no such release: said, not a download of nothing

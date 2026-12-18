@@ -99,7 +99,10 @@ jobs:
           swiftc -swift-version 5 -target arm64-apple-macos13.0 -parse-as-library -o "$RUNNER_TEMP/check-image" \
             packaging/macos/Signature.swift packaging/macos/CheckImage.swift
           cd "$RUNNER_TEMP"
-          gh release download --repo merlijntishauser/lastread --pattern 'Lastread-*.dmg' --output released.dmg
+          # The newest release that has one: a new release is without until the app is signed.
+          tag=$(gh api 'repos/merlijntishauser/lastread/releases?per_page=20' --jq '[.[] | select(any(.assets[]; .name | test("^Lastread-.*[.]dmg$")))][0].tag_name // empty')
+          test -n "$tag" || { echo "::error::no release with a disk image"; exit 1; }
+          gh release download "$tag" --repo merlijntishauser/lastread --pattern 'Lastread-*.dmg' --output released.dmg
           team=$(codesign --display --verbose=2 released.dmg 2>&1 | sed -n 's/^TeamIdentifier=//p')
           ./check-image released.dmg "$team"
           refused() { if ./check-image "$1" "$2"; then echo "::error::taken: $3"; exit 1; fi; }
