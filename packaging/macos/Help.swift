@@ -106,7 +106,7 @@ let helpTopics: [HelpTopic] = [
         .key("F", "A cover large: over the whole screen"),
         .key("Escape", "Close a book, or put a cover back"),
     ]),
-    HelpTopic(id: "When something is wrong", symbol: "lifebuoy", lines: [
+    HelpTopic(id: "When something is wrong", symbol: "lifepreserver", lines: [
         .say("Start with the overview. A step with the question mark or the black square opens its checks, and each says what to do."),
         .term("Nothing happens when the Kobo is plugged in", "Tap Connect on the Kobo. If the Kobo's check says macOS does not let the app read it, do what the check says, then plug it in again."),
         .term("The Kobo's database is in use", "Close Calibre, the Kobo desktop app or anything else that reads the Kobo, and plug it in again."),

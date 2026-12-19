@@ -13,6 +13,8 @@ minor version may change behaviour; the notes will say so.
   books*, which lists them. It had lost the one it had when its words changed.
 - **Mac app: no *Connect…* when Hardcover cannot be reached** or has had its
   requests for the day: connecting again mends neither.
+- **Mac app: the guide's topic *When something is wrong* has its icon.** It
+  asked macOS for one that does not exist.
 
 ## 0.34.0 - 2026-12-18
 
