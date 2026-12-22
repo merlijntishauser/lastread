@@ -23,10 +23,10 @@ license = "MIT"
 license-files = ["LICENSE", "THIRD-PARTY-NOTICES.md"]
 authors = [{ name = "Merlijn Tishauser", email = "merlijn@ccadd.nl" }]
 dependencies = [
-    "fastapi==0.167.0",
-    "uvicorn==0.56.0",
+    "fastapi==0.168.1",
+    "uvicorn==0.57.0",
     "python-multipart==0.0.34",
-    "pyyaml==6.0.4",
+    "pyyaml==6.0.5",
     "cryptography==51.0.1",
 ]
 
